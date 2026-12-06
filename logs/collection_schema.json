@@ -1,0 +1,122 @@
+{
+  "schema_version": "4.1",
+  "collection_name": "automotive_safety_v1",
+  "vectors": {
+    "dense": {
+      "size": 768,
+      "distance": "Cosine",
+      "on_disk": false,
+      "quantization_config": {
+        "scalar": {
+          "type": "int8",
+          "always_ram": true
+        }
+      }
+    }
+  },
+  "sparse_vectors": {
+    "sparse": {
+      "model": "Qdrant/bm25",
+      "modifier": "idf"
+    }
+  },
+  "doc_type_authority_map": {
+    "recall": "official_safety",
+    "tsb": "dealer_bulletin",
+    "complaint": "owner_report",
+    "investigation": "official_safety",
+    "dtc": "diagnostic_ref"
+  },
+  "payload_indexes": [
+    {
+      "field_name": "doc_type",
+      "field_schema": "keyword",
+      "is_array": false,
+      "purpose": "Filter by recall, tsb, complaint, investigation, dtc"
+    },
+    {
+      "field_name": "source_authority",
+      "field_schema": "keyword",
+      "is_array": false,
+      "purpose": "Enforce safety guardrail (official_safety / dealer_bulletin / owner_report / diagnostic_ref)"
+    },
+    {
+      "field_name": "makes",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Multi-make support across Recalls, TSBs, Investigations"
+    },
+    {
+      "field_name": "models",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Multi-model support across Recalls, TSBs, Investigations"
+    },
+    {
+      "field_name": "years",
+      "field_schema": "integer",
+      "is_array": true,
+      "purpose": "Multi-year filtering"
+    },
+    {
+      "field_name": "vehicle_keys",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Exact vehicle join key shared with Knowledge Graph & vPIC"
+    },
+    {
+      "field_name": "component_l1s",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Multi-component L1 support"
+    },
+    {
+      "field_name": "component_ids",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Exact component join key shared with Knowledge Graph"
+    },
+    {
+      "field_name": "campaign_ids",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Exact recall lookup & Graph join"
+    },
+    {
+      "field_name": "dtc_codes",
+      "field_schema": "keyword",
+      "is_array": true,
+      "purpose": "Exact OBD-II code filter on DTC cards + complaints"
+    },
+    {
+      "field_name": "crash_flag",
+      "field_schema": "bool",
+      "is_array": false,
+      "purpose": "Severity filtering on complaints"
+    },
+    {
+      "field_name": "fire_flag",
+      "field_schema": "bool",
+      "is_array": false,
+      "purpose": "Severity filtering on complaints"
+    },
+    {
+      "field_name": "do_not_drive",
+      "field_schema": "bool",
+      "is_array": false,
+      "purpose": "Urgent May 2025 NHTSA consumer safety advisory on recalls"
+    },
+    {
+      "field_name": "park_outside",
+      "field_schema": "bool",
+      "is_array": false,
+      "purpose": "Urgent May 2025 NHTSA consumer safety advisory on recalls"
+    },
+    {
+      "field_name": "event_date",
+      "field_schema": "integer",
+      "is_array": false,
+      "purpose": "Recency filtering (YYYYMMDD)"
+    }
+  ]
+}

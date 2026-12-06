@@ -1,0 +1,85 @@
+{
+  "total_narratives_scanned": 5286,
+  "narratives_with_redactions": 142,
+  "smart_cased_count": 45,
+  "ner_backend_used": "heuristic",
+  "counts_by_entity": {
+    "ADDRESS": 111,
+    "EMAIL": 1,
+    "PERSON": 30,
+    "PHONE": 23
+  },
+  "redacted_samples": [
+    {
+      "odino": "11633644",
+      "entities_found": {
+        "PHONE": 1
+      },
+      "redacted_excerpt": "The contact owns a 2024 Honda Civic SI. The contact received notification of NHTSA Campaign Number: 24V7444000 (Steering); however, the part to do the recall repair was not yet available. The contact stated that the steering was sticking wh"
+    },
+    {
+      "odino": "11633649",
+      "entities_found": {
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "Transmission issues: Sudden loss of power while driving 2021 Expedition on interstate when transmission disengaged at approximately [REDACTED_ADDRESS] This occurred most recently AFTER transmission was re-built at Ford dealership. Transmiss"
+    },
+    {
+      "odino": "11633681",
+      "entities_found": {
+        "PERSON": 2
+      },
+      "redacted_excerpt": "On or about [XXX], [XXX]  I contacted Ford customer relations about the roof installed molding Rear mounting points had broken apart on my vehicle (both sides) and the molding is lifting up.  Advised that if could become dislodged during op"
+    },
+    {
+      "odino": "11633863",
+      "entities_found": {
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "The contact owns a 2018 Ford Explorer. The contact stated that the driver\u2019s side A-pillar trim had raised up. The contact stated that there was a 1-inch gap from top to bottom of the windshield. There were no warning lights illuminated. The"
+    },
+    {
+      "odino": "11633887",
+      "entities_found": {
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "The contact owns a 2022 Toyota Tundra. The contact stated while driving at approximately 70 MPH, the engine was making an abnormal knocking sound. The low-pressure warning light illuminated with a message to turn off the engine displayed. T"
+    },
+    {
+      "odino": "11633980",
+      "entities_found": {
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "I am not sure what part of the system is failing. While driving on the high the car just stopped no warning just stopped it went from 55- 60 miles an hour on [REDACTED_ADDRESS] to 20 and then stopped.    This was all random. Then it was tak"
+    },
+    {
+      "odino": "11634055",
+      "entities_found": {
+        "PHONE": 1,
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "I have had a problem with a loud moaning noise from the brakes when placing the car in reverse. I have reported this and had my car into the Ford dealer on the following occasions: December 28, 2022, November 24, 2023, March 5, 2024, June 6"
+    },
+    {
+      "odino": "11634447",
+      "entities_found": {
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "The contact owned a 2019 Ford F-150. The contact stated while driving at various speeds, the transmission was skipping between the 4th, 7th, and 8th gears. There was no warning light illuminated. The contact stated that while driving and de"
+    },
+    {
+      "odino": "11634492",
+      "entities_found": {
+        "PHONE": 2
+      },
+      "redacted_excerpt": "I received a safety recall letter from Kia America July 2023 and Dec 2024 and called Jerry Seiner Kia Salt Lake City and they will not help me. I then called Kia customer care number on the recall letter [REDACTED_PHONE] and it goes to road"
+    },
+    {
+      "odino": "11634670",
+      "entities_found": {
+        "ADDRESS": 1
+      },
+      "redacted_excerpt": "The Thermo control valve on the vehicle failed.  This has been such a consistent problem, that Subaru has extended the warranty for this item to 150K miles.  I realize that alone is not a safety problem, but the issue is that when there is "
+    }
+  ]
+}

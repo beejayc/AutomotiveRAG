@@ -1,0 +1,43 @@
+# Environment & Secrets (matches .env, .env.local, ".env copy.example", etc.)
+.env
+.env*
+!.env.example
+!frontend/.env.example
+
+# Python / uv / Packaging / Tooling Caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local Databases & Runtime Logs (keep audit markdown/json reports in logs/)
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Generated Bronze / Silver / Gold Data & Raw Downloads (~1 GB+)
+data/
+dataset/
+datasets/
+
+# Frontend (Next.js / Vercel)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.vercel/
+frontend/coverage/
+
+# IDE & OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
