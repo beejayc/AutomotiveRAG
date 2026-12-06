@@ -12,9 +12,9 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 1 (v1) — Qdrant Hybrid Retrieval + Railway Backend + Vercel Frontend |
-| **Current Sprint** | None (Design & Plan Complete — Ready for **Sprint 0** upon human approval) |
-| **Next Sprint Allowed to Start** | **Sprint 0** *(pending human go-ahead)* |
-| **Last Updated** | 2026-12-05 |
+| **Current Sprint** | **Sprint 1** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Sprint 2** *(blocked until Sprint 1 is `APPROVED_BY_HUMAN`)* |
+| **Last Updated** | 2026-12-06 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v1: **Qdrant Hybrid (`automotive_safety_v1`) + vPIC VIN** (Graph deferred to Sprint 8) · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
 ---
@@ -25,8 +25,8 @@
 
 | Sprint | Title | Status | Walkthrough Doc | Tests Passing | Human Sign-Off |
 |---|---|---|---|---|---|
-| **Sprint 0** | Foundation, Config, Schemas & Security Hygiene | `NOT_STARTED` | `docs/sprints/sprint-00-walkthrough.md` | — | Pending |
-| **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `NOT_STARTED` | `docs/sprints/sprint-01-walkthrough.md` | — | Pending |
+| **Sprint 0** | Foundation, Config, Schemas & Security Hygiene | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-00-walkthrough.md` | 14/14 Sprint 0 (79/79 full suite) | Approved (2026-12-06) |
+| **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-01-walkthrough.md` | 9/9 Sprint 1 (23/23 RAG suite) | Pending |
 | **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `NOT_STARTED` | `docs/sprints/sprint-02-walkthrough.md` | — | Pending |
 | **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `NOT_STARTED` | `docs/sprints/sprint-03-walkthrough.md` | — | Pending |
 | **Sprint 4** | LangGraph 9-Node Agentic State Machine | `NOT_STARTED` | `docs/sprints/sprint-04-walkthrough.md` | — | Pending |
@@ -53,6 +53,40 @@
 ## 4. Sprint Handoff Log
 
 *(Each agent appends a new section below at the end of its sprint before setting status to `AWAITING_HUMAN_REVIEW`.)*
+
+### Sprint 0 — Foundation, Config, Schemas & Security Hygiene (2026-12-05)
+- **Status:** `APPROVED_BY_HUMAN`
+- **Walkthrough:** [sprint-00-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-00-walkthrough.md)
+- **Files Created / Modified:**
+  - `pyproject.toml`, `uv.lock`
+  - `.env.example`, `.dockerignore` (verified `.gitignore`)
+  - `src/rag/__init__.py`, `src/rag/config.py`, `src/rag/schemas.py`, `src/rag/state.py`
+  - `tests/rag/test_config_and_schemas.py`
+  - `docs/sprints/sprint-00-walkthrough.md`
+- **Test Results:**
+  - `uv run pytest tests/rag/test_config_and_schemas.py -v` → `14 passed, 0 failed`
+  - `uv run pytest tests/ -v` → `79 passed, 0 failed` (14 Sprint 0 + 65 existing ingestion tests)
+- **Notes / Gotchas for Next Sprint:**
+  - `google-genai==3.7.0` and `langchain-openai==1.8.7` are installed and locked in `uv.lock`.
+  - `RagSettings` uses `SecretStr | None` for all secrets (`openrouter_api_key`, `google_api_key`, `qdrant_api_key`, `database_url`, `langfuse_secret_key`, `admin_metrics_token`) and re-exports `TARGET_OEMS`, `MODEL_YEAR_MIN`, `MODEL_YEAR_MAX`, `COLLECTION_NAME`, and `DOC_TYPE_AUTHORITY_MAP` from `src/ingestion/`.
+  - `EvidenceItem` enforces that `source_authority` matches `DOC_TYPE_AUTHORITY_MAP[doc_type]`.
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 1` (Models updated to `google/gemini-4-hydrogen` / `google/gemini-3.8-flash` per System Design)
+
+### Sprint 1 — Hybrid LLM & `gemini-decision-1` Client Layer (2026-12-06)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-01-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-01-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/rag/config.py`, `.env.example`, `Phased Implementation Plan.md`, `tests/rag/test_config_and_schemas.py` (synced updated model defaults)
+  - `src/rag/llm/__init__.py`, `src/rag/llm/protocols.py`, `src/rag/llm/openrouter_client.py`, `src/rag/llm/gemini_decision.py`, `src/rag/llm/factory.py`
+  - `tests/rag/test_llm_clients.py`
+  - `docs/sprints/sprint-01-walkthrough.md`
+- **Test Results:**
+  - `uv run pytest tests/rag/test_llm_clients.py tests/rag/test_config_and_schemas.py -v` → `23 passed, 0 failed` (9 Sprint 1 + 14 Sprint 0; 0 live API calls)
+- **Notes / Gotchas for Next Sprint:**
+  - **Locked Default Models for All Upcoming Sprints:** `OPENROUTER_PLANNER_MODEL=google/gemini-4-hydrogen`, `OPENROUTER_DRAFTER_MODEL=google/gemini-3.8-flash`, `OPENROUTER_FAST_MODEL=google/gemini-3.8-flash`, `DECISION_MODEL=gemini-decision-1`.
+  - `GeminiDecisionEngine` calls `google.genai.Client(api_key=..., http_options={"api_version": "v1beta"}).decisions.create(model=..., input=..., questions=...)` via `asyncio.to_thread` and implements `IntentClassifier`, `ContextGrader`, and `SafetyDecisionChecker`.
+  - `create_decision_engine(settings)` returns `MockDecisionEngine` when `DECISION_BACKEND="mock"`.
+- **Human Review Decision:** `[ ] Approved to proceed to Sprint 2` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown

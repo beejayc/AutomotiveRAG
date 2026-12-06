@@ -83,7 +83,7 @@ Every sprint produces a short, reader-friendly walkthrough file with these exact
 6. **Create** `src/rag/config.py`:
    - Class `RagSettings(BaseSettings)` with `model_config = SettingsConfigDict(env_file=".env", extra="ignore")`.
    - All API keys typed as `SecretStr | None` (with a `validate_production_secrets()` method that fails fast when `APP_ENV == "production"`).
-   - Default model strings: `openrouter_base_url = "https://openrouter.ai/api/v1"`, `openrouter_planner_model = "google/gemini-2.5-pro"`, `openrouter_drafter_model = "google/gemini-2.5-flash"`, `openrouter_fast_model = "google/gemini-2.5-flash-lite"`, `decision_model = "gemini-decision-1"`.
+   - Default model strings: `openrouter_base_url = "https://openrouter.ai/api/v1"`, `openrouter_planner_model = "google/gemini-4-hydrogen"`, `openrouter_drafter_model = "google/gemini-3.8-flash"`, `openrouter_fast_model = "google/gemini-3.8-flash"`, `decision_model = "gemini-decision-1"`.
    - Constants imported from `src/ingestion/config.py` (`TARGET_OEMS`, `MODEL_YEAR_MIN`, `MODEL_YEAR_MAX`) and `src/ingestion/qdrant_collection.py` (`COLLECTION_NAME`, `DOC_TYPE_AUTHORITY_MAP`).
 7. **Create** `src/rag/schemas.py`:
    - Pydantic models: `ChatRequest`, `ChatResponse` (**`human_summary: str` MUST be the first field**), `UrgentAdvisory`, `VehicleContext`, `AnswerBody`, `EvidenceItem`, `EvidenceByAuthority`, `CitationItem`, `GuardrailReport`, `ExecutionTrace`, `SubQuery`, `QueryPlan`, `FeedbackRequest`, `CitationClickRequest`, `MetricsSummaryResponse`.

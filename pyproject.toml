@@ -4,15 +4,29 @@ version = "0.1.0"
 description = "Offline Medallion Data Ingestion Pipeline for AutomotiveRAG"
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.115.0",
     "fastembed-gpu>=0.9.1",
+    "google-genai>=3.5.0",
+    "httpx>=0.27.0",
+    "langchain-openai>=0.2.10",
+    "langfuse>=2.50.0",
+    "langgraph>=0.2.50",
+    "langgraph-checkpoint-postgres>=2.0.0",
     "nvidia-cublas>=13.10.1.6",
     "nvidia-cuda-runtime>=13.5.37",
     "nvidia-cudnn-cu13>=9.29.0.40",
     "nvidia-cufft>=12.5.0.14",
     "nvidia-curand>=10.4.5.25",
+    "presidio-analyzer>=2.2.355",
+    "presidio-anonymizer>=2.2.355",
+    "psycopg[binary,pool]>=3.2.0",
     "pyarrow>=18.0.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
     "python-dotenv>=1.2.4",
     "qdrant-client>=1.20.0",
+    "slowapi>=0.1.9",
+    "uvicorn[standard]>=0.32.0",
 ]
 
 [dependency-groups]
@@ -25,7 +39,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ingestion"]
+packages = ["src/ingestion", "src/rag"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
