@@ -12,8 +12,8 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 1 (v1) — Qdrant Hybrid Retrieval + Railway Backend + Vercel Frontend |
-| **Current Sprint** | **Sprint 3** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Sprint 4** *(blocked until Sprint 3 is `APPROVED_BY_HUMAN`)* |
+| **Current Sprint** | **Sprint 4** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Sprint 5** *(blocked until Sprint 4 is `APPROVED_BY_HUMAN`)* |
 | **Last Updated** | 2026-12-06 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v1: **Qdrant Hybrid (`automotive_safety_v1`) + vPIC VIN** (Graph deferred to Sprint 8) · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
@@ -28,8 +28,8 @@
 | **Sprint 0** | Foundation, Config, Schemas & Security Hygiene | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-00-walkthrough.md` | 14/14 Sprint 0 (79/79 full suite) | Approved (2026-12-06) |
 | **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-01-walkthrough.md` | 9/9 Sprint 1 (23/23 RAG suite) | Approved (2026-12-06) |
 | **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-02-walkthrough.md` | 8/8 Sprint 2 (31/31 RAG suite) | Approved (2026-12-06) |
-| **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-03-walkthrough.md` | 21/21 Sprint 3 (52/52 RAG suite) | Pending |
-| **Sprint 4** | LangGraph 9-Node Agentic State Machine | `NOT_STARTED` | `docs/sprints/sprint-04-walkthrough.md` | — | Pending |
+| **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-03-walkthrough.md` | 21/21 Sprint 3 (52/52 RAG suite) | Approved (2026-12-06) |
+| **Sprint 4** | LangGraph 9-Node Agentic State Machine | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-04-walkthrough.md` | 9/9 Sprint 4 (61/61 RAG, 126/126 full) | Pending |
 | **Sprint 5** | FastAPI Endpoints, Langfuse & Postgres Metrics | `NOT_STARTED` | `docs/sprints/sprint-05-walkthrough.md` | — | Pending |
 | **Sprint 6** | Simple Vercel Frontend + `/admin` Dashboard | `NOT_STARTED` | `docs/sprints/sprint-06-walkthrough.md` | — | Pending |
 | **Sprint 7** | Docker, GitHub Actions CI/CD & Cloud Deployment | `NOT_STARTED` | `docs/sprints/sprint-07-walkthrough.md` | — | Pending |
@@ -105,7 +105,7 @@
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 3`
 
 ### Sprint 3 — Microsoft Presidio PII Scrubber & Safety Guardrails (2026-12-06)
-- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Status:** `APPROVED_BY_HUMAN`
 - **Walkthrough:** [sprint-03-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-03-walkthrough.md)
 - **Files Created / Modified:**
   - `src/rag/guardrails/__init__.py`, `src/rag/guardrails/pii_scrubber.py`, `src/rag/guardrails/safety_validator.py`
@@ -117,7 +117,24 @@
 - **Notes / Gotchas for Next Sprint:**
   - `PresidioPIIScrubber` auto-selects installed English spaCy models (`en_core_web_sm` preferred in Docker, `en_core_web_lg` used locally) and exposes `.is_loaded` for `/health`.
   - `ResponseGuardrailPipeline.validate(...)` scrubs `human_summary`, `detailed_markdown`, and `owner_report` evidence items, enforces urgent banners, and invokes `SafetyDecisionChecker` for DIY repair detection.
-- **Human Review Decision:** `[ ] Approved to proceed to Sprint 4` / `[ ] Changes requested: ...`
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 4`
+
+### Sprint 4 — LangGraph 9-Node Agentic State Machine (2026-12-06)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-04-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-04-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/rag/graph/__init__.py`, `src/rag/graph/prompts.py`, `src/rag/graph/routers.py`, `src/rag/graph/nodes.py`, `src/rag/graph/builder.py`
+  - `tests/rag/test_graph_flow.py`
+  - `docs/sprints/sprint-04-walkthrough.md`
+- **Test Results:**
+  - `uv run pytest tests/rag/test_graph_flow.py -v` → `9 passed, 0 failed` (all 6 mandatory paths + routers + out-of-PoC scope, 100% offline with `MemorySaver`)
+  - `uv run pytest tests/rag/ -v` → `61 passed, 0 failed` (Sprints 0–4 combined)
+  - `uv run pytest tests/ -q` → `126 passed, 0 failed` (61 RAG + 65 existing ingestion tests)
+- **Notes / Gotchas for Next Sprint:**
+  - `build_rag_graph(deps: GraphDependencies, checkpointer=...)` is ready for FastAPI lifespan wiring (`AsyncPostgresSaver` when `DATABASE_URL` is configured, `MemorySaver` in local tests).
+  - `query_planner_node` scopes each `SubQuery.id` with `{turn_id}:r{retry_count}:{sq.id}` so `merge_context_node` cleanly isolates each retrieval batch despite `raw_context`'s `operator.add` reducer across turns and retries.
+  - Every module, class, node, router, and helper in `src/rag/graph/` includes comprehensive Google-style docstrings for maintainability.
+- **Human Review Decision:** `[ ] Approved to proceed to Sprint 5` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown
