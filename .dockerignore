@@ -1,0 +1,41 @@
+# Secrets & environment files (never bake into Docker images)
+.env
+.env.*
+.env*
+!.env.example
+
+# Version control & local virtual environments
+.git
+.gitignore
+.venv
+.vscode
+.idea
+
+# Large data artifacts & local logs
+dataset/
+datasets/
+data/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Tests, docs & frontend (backend container only needs src/)
+tests/
+frontend/
+docs/
+designdocs/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/

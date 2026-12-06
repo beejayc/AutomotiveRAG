@@ -12,8 +12,8 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 1 (v1) — Qdrant Hybrid Retrieval + Railway Backend + Vercel Frontend |
-| **Current Sprint** | **Sprint 1** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Sprint 2** *(blocked until Sprint 1 is `APPROVED_BY_HUMAN`)* |
+| **Current Sprint** | **Sprint 2** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Sprint 3** *(blocked until Sprint 2 is `APPROVED_BY_HUMAN`)* |
 | **Last Updated** | 2026-12-06 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v1: **Qdrant Hybrid (`automotive_safety_v1`) + vPIC VIN** (Graph deferred to Sprint 8) · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
@@ -26,8 +26,8 @@
 | Sprint | Title | Status | Walkthrough Doc | Tests Passing | Human Sign-Off |
 |---|---|---|---|---|---|
 | **Sprint 0** | Foundation, Config, Schemas & Security Hygiene | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-00-walkthrough.md` | 14/14 Sprint 0 (79/79 full suite) | Approved (2026-12-06) |
-| **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-01-walkthrough.md` | 9/9 Sprint 1 (23/23 RAG suite) | Pending |
-| **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `NOT_STARTED` | `docs/sprints/sprint-02-walkthrough.md` | — | Pending |
+| **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-01-walkthrough.md` | 9/9 Sprint 1 (23/23 RAG suite) | Approved (2026-12-06) |
+| **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-02-walkthrough.md` | 8/8 Sprint 2 (31/31 RAG suite) | Pending |
 | **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `NOT_STARTED` | `docs/sprints/sprint-03-walkthrough.md` | — | Pending |
 | **Sprint 4** | LangGraph 9-Node Agentic State Machine | `NOT_STARTED` | `docs/sprints/sprint-04-walkthrough.md` | — | Pending |
 | **Sprint 5** | FastAPI Endpoints, Langfuse & Postgres Metrics | `NOT_STARTED` | `docs/sprints/sprint-05-walkthrough.md` | — | Pending |
@@ -73,7 +73,7 @@
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 1` (Models updated to `google/gemini-4-hydrogen` / `google/gemini-3.8-flash` per System Design)
 
 ### Sprint 1 — Hybrid LLM & `gemini-decision-1` Client Layer (2026-12-06)
-- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Status:** `APPROVED_BY_HUMAN`
 - **Walkthrough:** [sprint-01-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-01-walkthrough.md)
 - **Files Created / Modified:**
   - `src/rag/config.py`, `.env.example`, `Phased Implementation Plan.md`, `tests/rag/test_config_and_schemas.py` (synced updated model defaults)
@@ -86,7 +86,23 @@
   - **Locked Default Models for All Upcoming Sprints:** `OPENROUTER_PLANNER_MODEL=google/gemini-4-hydrogen`, `OPENROUTER_DRAFTER_MODEL=google/gemini-3.8-flash`, `OPENROUTER_FAST_MODEL=google/gemini-3.8-flash`, `DECISION_MODEL=gemini-decision-1`.
   - `GeminiDecisionEngine` calls `google.genai.Client(api_key=..., http_options={"api_version": "v1beta"}).decisions.create(model=..., input=..., questions=...)` via `asyncio.to_thread` and implements `IntentClassifier`, `ContextGrader`, and `SafetyDecisionChecker`.
   - `create_decision_engine(settings)` returns `MockDecisionEngine` when `DECISION_BACKEND="mock"`.
-- **Human Review Decision:** `[ ] Approved to proceed to Sprint 2` / `[ ] Changes requested: ...`
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 2`
+
+### Sprint 2 — Qdrant Hybrid Retriever & vPIC VIN Client (2026-12-06)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-02-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-02-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/rag/retrieval/__init__.py`, `src/rag/retrieval/base.py`, `src/rag/retrieval/qdrant_hybrid.py`, `src/rag/retrieval/vpic_vin.py`
+  - `tests/rag/test_retrieval.py`
+  - `docs/sprints/sprint-02-walkthrough.md`
+- **Test Results:**
+  - `uv run pytest tests/rag/test_retrieval.py -v` → `8 passed, 0 failed` (0.79s, 100% offline)
+  - `uv run pytest tests/rag/ -v` → `31 passed, 0 failed` (8 Sprint 2 + 9 Sprint 1 + 14 Sprint 0)
+- **Notes / Gotchas for Next Sprint:**
+  - `QdrantHybridRetriever` uses lazy-loaded CPU `QueryEmbedder` (`BAAI/bge-base-en-v1.5` + `Qdrant/bm25`) and accepts an injectable `embedder` for offline tests.
+  - `VPICVinRetriever` reuses `ingestion.canonicalizer.canonicalize_vpic_record` and never echoes the raw 17-char VIN into `EvidenceItem.text`.
+  - `RetrieverRegistry` maps `qdrant_hybrid` and `vpic_vin` today and is ready for Phase 2 `knowledge_graph` drop-in.
+- **Human Review Decision:** `[ ] Approved to proceed to Sprint 3` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown
