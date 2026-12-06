@@ -12,8 +12,8 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 1 (v1) — Qdrant Hybrid Retrieval + Railway Backend + Vercel Frontend |
-| **Current Sprint** | **Sprint 2** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Sprint 3** *(blocked until Sprint 2 is `APPROVED_BY_HUMAN`)* |
+| **Current Sprint** | **Sprint 3** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Sprint 4** *(blocked until Sprint 3 is `APPROVED_BY_HUMAN`)* |
 | **Last Updated** | 2026-12-06 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v1: **Qdrant Hybrid (`automotive_safety_v1`) + vPIC VIN** (Graph deferred to Sprint 8) · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
@@ -27,8 +27,8 @@
 |---|---|---|---|---|---|
 | **Sprint 0** | Foundation, Config, Schemas & Security Hygiene | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-00-walkthrough.md` | 14/14 Sprint 0 (79/79 full suite) | Approved (2026-12-06) |
 | **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-01-walkthrough.md` | 9/9 Sprint 1 (23/23 RAG suite) | Approved (2026-12-06) |
-| **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-02-walkthrough.md` | 8/8 Sprint 2 (31/31 RAG suite) | Pending |
-| **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `NOT_STARTED` | `docs/sprints/sprint-03-walkthrough.md` | — | Pending |
+| **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-02-walkthrough.md` | 8/8 Sprint 2 (31/31 RAG suite) | Approved (2026-12-06) |
+| **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-03-walkthrough.md` | 21/21 Sprint 3 (52/52 RAG suite) | Pending |
 | **Sprint 4** | LangGraph 9-Node Agentic State Machine | `NOT_STARTED` | `docs/sprints/sprint-04-walkthrough.md` | — | Pending |
 | **Sprint 5** | FastAPI Endpoints, Langfuse & Postgres Metrics | `NOT_STARTED` | `docs/sprints/sprint-05-walkthrough.md` | — | Pending |
 | **Sprint 6** | Simple Vercel Frontend + `/admin` Dashboard | `NOT_STARTED` | `docs/sprints/sprint-06-walkthrough.md` | — | Pending |
@@ -89,7 +89,7 @@
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 2`
 
 ### Sprint 2 — Qdrant Hybrid Retriever & vPIC VIN Client (2026-12-06)
-- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Status:** `APPROVED_BY_HUMAN`
 - **Walkthrough:** [sprint-02-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-02-walkthrough.md)
 - **Files Created / Modified:**
   - `src/rag/retrieval/__init__.py`, `src/rag/retrieval/base.py`, `src/rag/retrieval/qdrant_hybrid.py`, `src/rag/retrieval/vpic_vin.py`
@@ -102,7 +102,22 @@
   - `QdrantHybridRetriever` uses lazy-loaded CPU `QueryEmbedder` (`BAAI/bge-base-en-v1.5` + `Qdrant/bm25`) and accepts an injectable `embedder` for offline tests.
   - `VPICVinRetriever` reuses `ingestion.canonicalizer.canonicalize_vpic_record` and never echoes the raw 17-char VIN into `EvidenceItem.text`.
   - `RetrieverRegistry` maps `qdrant_hybrid` and `vpic_vin` today and is ready for Phase 2 `knowledge_graph` drop-in.
-- **Human Review Decision:** `[ ] Approved to proceed to Sprint 3` / `[ ] Changes requested: ...`
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 3`
+
+### Sprint 3 — Microsoft Presidio PII Scrubber & Safety Guardrails (2026-12-06)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-03-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-03-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/rag/guardrails/__init__.py`, `src/rag/guardrails/pii_scrubber.py`, `src/rag/guardrails/safety_validator.py`
+  - `tests/rag/test_guardrails.py`
+  - `docs/sprints/sprint-03-walkthrough.md`
+- **Test Results:**
+  - `uv run pytest tests/rag/test_guardrails.py -v` → `21 passed, 0 failed` (0 raw PII leaks, 0 automotive over-redactions, 100% urgent banner enforcement)
+  - `uv run pytest tests/rag/ -v` → `52 passed, 0 failed` (Sprints 0–3 combined)
+- **Notes / Gotchas for Next Sprint:**
+  - `PresidioPIIScrubber` auto-selects installed English spaCy models (`en_core_web_sm` preferred in Docker, `en_core_web_lg` used locally) and exposes `.is_loaded` for `/health`.
+  - `ResponseGuardrailPipeline.validate(...)` scrubs `human_summary`, `detailed_markdown`, and `owner_report` evidence items, enforces urgent banners, and invokes `SafetyDecisionChecker` for DIY repair detection.
+- **Human Review Decision:** `[ ] Approved to proceed to Sprint 4` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown
