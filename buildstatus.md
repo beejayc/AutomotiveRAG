@@ -12,9 +12,9 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 1 (v1) — Qdrant Hybrid Retrieval + Railway Backend + Vercel Frontend |
-| **Current Sprint** | **Sprint 4** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Sprint 5** *(blocked until Sprint 4 is `APPROVED_BY_HUMAN`)* |
-| **Last Updated** | 2026-12-06 |
+| **Current Sprint** | **Sprint 7** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Phase 1 Complete** *(Sprint 8 deferred to Phase 2)* |
+| **Last Updated** | 2026-12-07 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v1: **Qdrant Hybrid (`automotive_safety_v1`) + vPIC VIN** (Graph deferred to Sprint 8) · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
 ---
@@ -29,10 +29,10 @@
 | **Sprint 1** | Hybrid LLM & `gemini-decision-1` Client Layer | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-01-walkthrough.md` | 9/9 Sprint 1 (23/23 RAG suite) | Approved (2026-12-06) |
 | **Sprint 2** | Qdrant Hybrid Retriever & vPIC VIN Client | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-02-walkthrough.md` | 8/8 Sprint 2 (31/31 RAG suite) | Approved (2026-12-06) |
 | **Sprint 3** | Microsoft Presidio PII Scrubber & Safety Guardrails | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-03-walkthrough.md` | 21/21 Sprint 3 (52/52 RAG suite) | Approved (2026-12-06) |
-| **Sprint 4** | LangGraph 9-Node Agentic State Machine | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-04-walkthrough.md` | 9/9 Sprint 4 (61/61 RAG, 126/126 full) | Pending |
-| **Sprint 5** | FastAPI Endpoints, Langfuse & Postgres Metrics | `NOT_STARTED` | `docs/sprints/sprint-05-walkthrough.md` | — | Pending |
-| **Sprint 6** | Simple Vercel Frontend + `/admin` Dashboard | `NOT_STARTED` | `docs/sprints/sprint-06-walkthrough.md` | — | Pending |
-| **Sprint 7** | Docker, GitHub Actions CI/CD & Cloud Deployment | `NOT_STARTED` | `docs/sprints/sprint-07-walkthrough.md` | — | Pending |
+| **Sprint 4** | LangGraph 9-Node Agentic State Machine | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-04-walkthrough.md` | 9/9 Sprint 4 (61/61 RAG, 126/126 full) | Approved (2026-12-06) |
+| **Sprint 5** | FastAPI Endpoints, Langfuse & Postgres Metrics | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-05-walkthrough.md` | 6/6 Sprint 5 (67/67 RAG suite) | Approved (2026-12-06) |
+| **Sprint 6** | Simple Vercel Frontend + `/admin` Dashboard | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-06-walkthrough.md` | `typecheck` + `lint` + `build` + 15/15 API contracts | Approved (2026-12-06) |
+| **Sprint 7** | Docker, GitHub Actions CI/CD & Cloud Deployment | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-07-walkthrough.md` | `docker build` + `/health` 200 + `ruff` + 68/68 RAG + frontend build | Pending |
 | **Sprint 8** | *(Phase 2)* Drop-In Knowledge Graph Adapter | `DEFERRED_PHASE_2` | `docs/sprints/sprint-08-walkthrough.md` | — | Deferred |
 
 ---
@@ -120,7 +120,7 @@
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 4`
 
 ### Sprint 4 — LangGraph 9-Node Agentic State Machine (2026-12-06)
-- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Status:** `APPROVED_BY_HUMAN`
 - **Walkthrough:** [sprint-04-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-04-walkthrough.md)
 - **Files Created / Modified:**
   - `src/rag/graph/__init__.py`, `src/rag/graph/prompts.py`, `src/rag/graph/routers.py`, `src/rag/graph/nodes.py`, `src/rag/graph/builder.py`
@@ -134,7 +134,63 @@
   - `build_rag_graph(deps: GraphDependencies, checkpointer=...)` is ready for FastAPI lifespan wiring (`AsyncPostgresSaver` when `DATABASE_URL` is configured, `MemorySaver` in local tests).
   - `query_planner_node` scopes each `SubQuery.id` with `{turn_id}:r{retry_count}:{sq.id}` so `merge_context_node` cleanly isolates each retrieval batch despite `raw_context`'s `operator.add` reducer across turns and retries.
   - Every module, class, node, router, and helper in `src/rag/graph/` includes comprehensive Google-style docstrings for maintainability.
-- **Human Review Decision:** `[ ] Approved to proceed to Sprint 5` / `[ ] Changes requested: ...`
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 5`
+
+### Sprint 5 — FastAPI Endpoints, Langfuse & Postgres Metrics (2026-12-06)
+- **Status:** `APPROVED_BY_HUMAN`
+- **Walkthrough:** [sprint-05-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-05-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/rag/observability/__init__.py`, `src/rag/observability/langfuse_client.py`, `src/rag/observability/usage_repo.py`
+  - `src/rag/api/__init__.py`, `src/rag/api/dependencies.py`, `src/rag/api/routes.py`, `src/rag/api/main.py`
+  - `tests/rag/test_api.py`
+  - `docs/sprints/sprint-05-walkthrough.md`
+- **Test Results:**
+  - `uv run pytest tests/rag/test_api.py -v` → `6 passed, 0 failed` (all 8 endpoints, SSE ordering, Bearer auth 401/200, KPI rollups, CORS, Langfuse no-op)
+  - `uv run pytest tests/rag/ -v` → `67 passed, 0 failed` (Sprints 0–5 combined)
+  - AST docstring audit (`src/rag/observability/`, `src/rag/api/`) → `63/63 (100% coverage)`
+- **Notes / Gotchas for Next Sprint:**
+  - `POST /api/v1/chat/stream` emits `event: status` per LangGraph node and `event: final` with validated `ChatResponse` only after `response_validator` + `persist_state`.
+  - `langfuse==5.3.0` uses `CallbackHandler(public_key=..., trace_context=...)` and `Langfuse.create_score(...)`; both degrade cleanly to no-ops when keys are unset.
+  - CORS allows `http://localhost:3000`, `https://*.vercel.app`, and any comma-separated `CORS_ALLOW_ORIGINS`.
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 6`
+
+### Sprint 6 — Simple Vercel Frontend App + `/admin` Usage Dashboard (2026-12-06)
+- **Status:** `APPROVED_BY_HUMAN`
+- **Walkthrough:** [sprint-06-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-06-walkthrough.md)
+- **Files Created / Modified:**
+  - `frontend/package.json`, `frontend/package-lock.json`, `frontend/tsconfig.json`, `frontend/next.config.ts`, `frontend/postcss.config.mjs`, `frontend/eslint.config.mjs`, `frontend/.env.example`
+  - `frontend/src/types/rag.ts`, `frontend/src/lib/api.ts`
+  - `frontend/src/components/UrgentBanner.tsx`, `frontend/src/components/ResponseCard.tsx`
+  - `frontend/src/app/globals.css`, `frontend/src/app/layout.tsx`, `frontend/src/app/page.tsx`
+  - `frontend/src/app/api/admin/metrics/route.ts`, `frontend/src/app/admin/page.tsx`
+  - `docs/sprints/sprint-06-walkthrough.md`
+- **Test Results:**
+  - `cd frontend && npm run typecheck && npm run lint && npm run build` → `0 TypeScript errors, 0 ESLint warnings/errors, production build succeeded`
+  - Automated Pydantic ↔ TypeScript contract audit → `15/15 interfaces matched, 0 secret leaks`
+  - `uv run pytest tests/rag/test_api.py -q` → `6 passed, 0 failed`
+- **Notes / Gotchas for Next Sprint:**
+  - `ADMIN_METRICS_TOKEN` is read exclusively in `frontend/src/app/api/admin/metrics/route.ts` on the server; `NEXT_PUBLIC_API_BASE_URL` is the only browser-exposed variable.
+  - `frontend/package-lock.json` is generated and ready for `npm ci && npm run lint && npm run build` in Sprint 7 GitHub Actions CI.
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 7`
+
+### Sprint 7 — Docker, GitHub Actions CI/CD & Production Deployment (2026-12-07)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-07-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-07-walkthrough.md)
+- **Files Created / Modified:**
+  - `pyproject.toml`, `uv.lock`, `src/rag/guardrails/pii_scrubber.py` (CPU-only `fastembed`, pinned `en-core-web-sm==3.8.0`, `ruff`, multi-word allow-list phrase matching)
+  - `Dockerfile`, `railway.toml`, `frontend/vercel.json`
+  - `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`
+  - `docs/deployment-runbook.md`, `docs/sprints/sprint-07-walkthrough.md`
+- **Test Results:**
+  - `uv run ruff check src/rag/ tests/rag/` → `All checks passed!`
+  - `uv run pytest tests/rag/ -v` → `68 passed, 0 failed` (incl. 21/21 guardrails with `en_core_web_sm`)
+  - `cd frontend && npm run typecheck && npm run lint && npm run build` → `0 errors, 0 warnings`
+  - `docker build -t autosafety-rag-backend:local .` + live container `/health` smoke test → `HTTP 200 OK` (`qdrant/postgres/presidio: ok`, `.env` excluded)
+- **Notes / Gotchas for Production:**
+  - Set Vercel **Root Directory** to `frontend`; keep `ADMIN_METRICS_TOKEN` server-only (never `NEXT_PUBLIC_*`).
+  - Attach Railway PostgreSQL and set `DATABASE_URL=${{Postgres.DATABASE_URL}}` + `APP_ENV=production`.
+  - Add GitHub Actions secrets (`RAILWAY_TOKEN`, `RAILWAY_PUBLIC_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`) per `docs/deployment-runbook.md`.
+- **Human Review Decision:** `[ ] Approved for Phase 1 Production Release` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown

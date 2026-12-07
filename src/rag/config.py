@@ -80,7 +80,17 @@ class RagSettings(BaseSettings):
     # PostgreSQL (LangGraph checkpointer + usage_events analytics)
     database_url: SecretStr | None = None
 
-    # Langfuse Cloud observability
+    # LangSmith observability (active for local testing when app_env == "development")
+    langsmith_tracing: bool = False
+    langsmith_api_key: SecretStr | None = None
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
+    langsmith_project: str = "autosafety-rag-dev"
+    # Legacy LangChain env var aliases supported automatically for convenience
+    langchain_tracing_v2: bool = False
+    langchain_api_key: SecretStr | None = None
+    langchain_project: str | None = None
+
+    # Langfuse Cloud observability (active in staging/production deployments)
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "https://cloud.langfuse.com"

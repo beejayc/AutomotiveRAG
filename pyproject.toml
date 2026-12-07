@@ -4,19 +4,15 @@ version = "0.1.0"
 description = "Offline Medallion Data Ingestion Pipeline for AutomotiveRAG"
 requires-python = ">=3.11"
 dependencies = [
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
     "fastapi>=0.115.0",
-    "fastembed-gpu>=0.9.1",
+    "fastembed>=0.4.0",
     "google-genai>=3.5.0",
     "httpx>=0.27.0",
     "langchain-openai>=0.2.10",
     "langfuse>=2.50.0",
     "langgraph>=0.2.50",
     "langgraph-checkpoint-postgres>=2.0.0",
-    "nvidia-cublas>=13.10.1.6",
-    "nvidia-cuda-runtime>=13.5.37",
-    "nvidia-cudnn-cu13>=9.29.0.40",
-    "nvidia-cufft>=12.5.0.14",
-    "nvidia-curand>=10.4.5.25",
     "presidio-analyzer>=2.2.355",
     "presidio-anonymizer>=2.2.355",
     "psycopg[binary,pool]>=3.2.0",
@@ -29,14 +25,28 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
 ]
 
+[project.optional-dependencies]
+gpu = [
+    "fastembed-gpu>=0.9.1",
+    "nvidia-cublas>=13.10.1.6",
+    "nvidia-cuda-runtime>=13.5.37",
+    "nvidia-cudnn-cu13>=9.29.0.40",
+    "nvidia-cufft>=12.5.0.14",
+    "nvidia-curand>=10.4.5.25",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
+    "ruff>=0.8.0",
 ]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ingestion", "src/rag"]
@@ -44,3 +54,11 @@ packages = ["src/ingestion", "src/rag"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]

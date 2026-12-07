@@ -140,17 +140,36 @@ def _is_allowlisted_span(span_text: str, entity_type: str) -> bool:
     if upper in AUTOMOTIVE_ALLOW_LIST:
         return True
 
-    # For multi-word spans like "Ford F-150" or "Hyundai Santa Fe", allow if all
-    # tokens belong to the allow-list or are model years (2000-2035).
+    # For multi-word spans like "Ford F-150", "Tesla Model 3", or "Hyundai Santa Fe",
+    # allow if the tokens can be completely covered by allow-listed 1..3 word phrases,
+    # NHTSA campaign IDs, OBD-II DTCs, or model years (1990-2035).
     tokens = [tok.strip(".,;:()") for tok in upper.split() if tok.strip(".,;:()")]
-    if tokens and all(
-        tok in AUTOMOTIVE_ALLOW_LIST
-        or bool(_NHTSA_CAMPAIGN_RE.match(tok))
-        or bool(_OBD_DTC_RE.match(tok))
-        or (tok.isdigit() and 1990 <= int(tok) <= 2035)
-        for tok in tokens
-    ):
-        return True
+    if tokens:
+        idx = 0
+        covered = True
+        while idx < len(tokens):
+            matched_len = 0
+            for span_len in (3, 2, 1):
+                if idx + span_len <= len(tokens):
+                    phrase = " ".join(tokens[idx : idx + span_len])
+                    if phrase in AUTOMOTIVE_ALLOW_LIST:
+                        matched_len = span_len
+                        break
+            if matched_len > 0:
+                idx += matched_len
+                continue
+            tok = tokens[idx]
+            if (
+                _NHTSA_CAMPAIGN_RE.match(tok)
+                or _OBD_DTC_RE.match(tok)
+                or (tok.isdigit() and 1990 <= int(tok) <= 2035)
+            ):
+                idx += 1
+                continue
+            covered = False
+            break
+        if covered:
+            return True
 
     # Only redact spaCy LOCATION spans that look like street-level addresses.
     # Preserves state/city/region geographic context per PRD §6.5.
