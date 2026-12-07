@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks secret scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  backend-checks:
+    name: Backend Lint, Unit & Safety Gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies (CPU-only + dev)
+        run: uv sync --frozen
+
+      - name: Lint RAG backend (ruff)
+        run: uv run ruff check src/rag/ tests/rag/
+
+      - name: PRD Gate — Presidio Zero-PII & Urgent Banner
+        run: uv run pytest tests/rag/test_guardrails.py -v
+
+      - name: Full RAG Test Suite (Config, LLM, Retrieval, Graph, API)
+        run: uv run pytest tests/rag/ -v
+
+  frontend-checks:
+    name: Frontend Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://example.up.railway.app
+        run: npm run build
+
+  docker-smoke:
+    name: Backend Docker Build & Hygiene Smoke Check
+    runs-on: ubuntu-latest
+    needs: [secret-scan, backend-checks]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: docker build -t autosafety-rag-backend:ci .
+
+      - name: Verify no .env secrets baked into image
+        run: |
+          if docker run --rm --entrypoint sh autosafety-rag-backend:ci -c "test -f /app/.env"; then
+            echo "ERROR: .env found inside Docker image!" >&2
+            exit 1
+          fi
+          echo "Verified: no .env file inside container image."
