@@ -11,11 +11,11 @@
 
 | Field | Value |
 |---|---|
-| **Active Phase** | Phase 1 (v1) — Qdrant Hybrid Retrieval + Railway Backend + Vercel Frontend |
-| **Current Sprint** | **Sprint 7** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Phase 1 Complete** *(Sprint 8 deferred to Phase 2)* |
+| **Active Phase** | Phase 2 (`ftr-graph-rag`) — Neo4j AuraDB Knowledge Graph + Hybrid GraphRAG |
+| **Current Sprint** | **Sprint 8** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Sprint 9** *(once Sprint 8 is approved by Human Reviewer)* |
 | **Last Updated** | 2026-12-07 |
-| **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v1: **Qdrant Hybrid (`automotive_safety_v1`) + vPIC VIN** (Graph deferred to Sprint 8) · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
+| **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v2: **Qdrant Hybrid (`automotive_safety_v1`) + Neo4j AuraDB Free Knowledge Graph + vPIC VIN** · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
 ---
 
@@ -33,7 +33,12 @@
 | **Sprint 5** | FastAPI Endpoints, Langfuse & Postgres Metrics | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-05-walkthrough.md` | 6/6 Sprint 5 (67/67 RAG suite) | Approved (2026-12-06) |
 | **Sprint 6** | Simple Vercel Frontend + `/admin` Dashboard | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-06-walkthrough.md` | `typecheck` + `lint` + `build` + 15/15 API contracts | Approved (2026-12-06) |
 | **Sprint 7** | Docker, GitHub Actions CI/CD & Cloud Deployment | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-07-walkthrough.md` | `docker build` + `/health` 200 + `ruff` + 68/68 RAG + frontend build | Pending |
-| **Sprint 8** | *(Phase 2)* Drop-In Knowledge Graph Adapter | `DEFERRED_PHASE_2` | `docs/sprints/sprint-08-walkthrough.md` | — | Deferred |
+| **Sprint 8** | Gold Knowledge Graph Builder & Referential Integrity Gate | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-08-walkthrough.md` | 8/8 Sprint 8 (141/141 full suite) + 39,705 nodes / 344,758 edges (G10 RI passed) | Pending |
+| **Sprint 9** | Neo4j AuraDB Schema Constraints & Idempotent Bulk Loader | `NOT_STARTED` | `docs/sprints/sprint-09-walkthrough.md` | — | Pending |
+| **Sprint 10** | Graph Config, Contracts & `Neo4jGraphRetriever` (Hybrid Cypher) | `NOT_STARTED` | `docs/sprints/sprint-10-walkthrough.md` | — | Pending |
+| **Sprint 11** | LangGraph Planner, Smart Merge, Grader Calibration & API Wiring | `NOT_STARTED` | `docs/sprints/sprint-11-walkthrough.md` | — | Pending |
+| **Sprint 12** | Frontend Knowledge Graph Connections UI & `/admin` Graph Telemetry | `NOT_STARTED` | `docs/sprints/sprint-12-walkthrough.md` | — | Pending |
+| **Sprint 13** | End-to-End Integration, Docker/CI Hygiene & AuraDB Production Cutover | `NOT_STARTED` | `docs/sprints/sprint-13-walkthrough.md` | — | Pending |
 
 ---
 
@@ -191,6 +196,27 @@
   - Attach Railway PostgreSQL and set `DATABASE_URL=${{Postgres.DATABASE_URL}}` + `APP_ENV=production`.
   - Add GitHub Actions secrets (`RAILWAY_TOKEN`, `RAILWAY_PUBLIC_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`) per `docs/deployment-runbook.md`.
 - **Human Review Decision:** `[ ] Approved for Phase 1 Production Release` / `[ ] Changes requested: ...`
+
+### Sprint 8 — Gold Knowledge Graph Builder & Referential Integrity Gate (2026-12-07)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-08-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-08-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/ingestion/graph_schema.py`
+  - `src/ingestion/graph_joins.py`
+  - `src/ingestion/build_graph_gold.py`
+  - `tests/ingestion/test_graph_gold.py`
+  - `docs/sprints/sprint-08-walkthrough.md`
+  - `buildstatus.md`
+- **Test Results:**
+  - `uv run ruff check src/ingestion/graph_schema.py src/ingestion/graph_joins.py src/ingestion/build_graph_gold.py tests/ingestion/test_graph_gold.py` → `All checks passed!`
+  - `uv run pytest tests/ingestion/test_graph_gold.py -v` → `8 passed, 0 failed`
+  - `uv run pytest tests/ -q` → `141 passed, 0 failed` (8 Sprint 8 + 68 RAG + 65 Phase 1 ingestion)
+  - `uv run python -m ingestion.build_graph_gold` → `39,705` nodes (`19.9%` of 200k AuraDB cap), `344,758` relationships (`86.2%` of 400k AuraDB cap), `G10` referential integrity passed (`0` dangling edges, `0` duplicate PKs)
+- **Notes / Gotchas for Next Sprint:**
+  - All 18 Gold Graph Parquet files (`7` node tables + `11` edge tables) and `graph_build_summary.json` are generated under `data/gold/graph/` with exact PyArrow schemas defined in `src/ingestion/graph_schema.py`.
+  - `edges_tsb_vehicle` is the largest edge table (`249,324` rows); Sprint 9's `upload_neo4j.py` should stream/chunk in batches (`batch_size=1000`) using parameterized `UNWIND $rows AS row MERGE ...`.
+  - Pre-existing `src/ingestion/__init__.py` has `F401` unused-re-export ruff warnings (left untouched to stay strictly within Sprint 8 scope).
+- **Human Review Decision:** `[ ] Approved to proceed to Sprint 9` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown
