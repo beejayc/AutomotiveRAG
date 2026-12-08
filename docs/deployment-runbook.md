@@ -49,7 +49,12 @@ Set the following variables on the **backend service** (never commit these to gi
 | `LANGFUSE_PUBLIC_KEY` | `pk-lf-...` from Langfuse Cloud | Recommended |
 | `LANGFUSE_SECRET_KEY` | `sk-lf-...` from Langfuse Cloud | Recommended |
 | `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Recommended |
-| `ENABLE_GRAPH_RETRIEVER` | `false` | Yes (Phase 1) |
+| `ENABLE_GRAPH_RETRIEVER` | `true` (set `false` to disable Neo4j / instant Phase 1 rollback) | Yes |
+| `ENABLE_GRAPH_TEXT_TO_CYPHER` | `true` (guarded read-only Cypher fallback) | Optional |
+| `NEO4J_URI` | `neo4j+s://<instance-id>.databases.neo4j.io` (from AuraDB Console) | Required when `ENABLE_GRAPH_RETRIEVER=true` |
+| `NEO4J_USERNAME` | AuraDB username (e.g., `neo4j` or `<instance-id>`) | Required when `ENABLE_GRAPH_RETRIEVER=true` |
+| `NEO4J_PASSWORD` | AuraDB generated password | Required when `ENABLE_GRAPH_RETRIEVER=true` |
+| `NEO4J_DATABASE` | AuraDB database name (e.g., `neo4j` or `<instance-id>`) | Required when `ENABLE_GRAPH_RETRIEVER=true` |
 | `EXPOSE_EXECUTION_TRACE` | `false` (or `true` if you want trace cards visible in UI) | Optional |
 
 > **Note on `$PORT`:** Railway injects `PORT` automatically. The Dockerfile entrypoint (`uvicorn rag.api.main:app --host 0.0.0.0 --port ${PORT:-8000}`) binds to it automatically, and `railway.toml` configures `/health` with a 120s healthcheck timeout.
@@ -59,7 +64,7 @@ Set the following variables on the **backend service** (never commit these to gi
 2. Verify the deployment:
    ```bash
    curl -fsS https://<your-railway-domain>/health
-   # Expected: {"status":"ok","checks":{"qdrant":"ok","postgres":"ok","presidio":"ok"}}
+   # Expected: {"status":"ok","checks":{"qdrant":"ok","postgres":"ok","presidio":"ok","neo4j":"ok"}}
    ```
 3. Verify admin metrics protection:
    ```bash
@@ -125,3 +130,70 @@ docker run --rm -p 8001:8000 --env-file .env autosafety-rag-backend:local
 # Verify /health in another terminal
 curl -fsS http://localhost:8001/health
 ```
+
+---
+
+## 6. Phase 2: Neo4j AuraDB Setup & Production Cutover
+
+AutoSafety Intelligence Phase 2 adds a **Neo4j AuraDB Free** Knowledge Graph (`39,705` nodes / `344,758` relationships — comfortably within AuraDB Free's 200k node / 400k relationship limits) queried in parallel with Qdrant Hybrid Search.
+
+### Step 6.1: Provision Neo4j AuraDB Free
+1. Open [console.neo4j.io](https://console.neo4j.io/) → **Create instance** → **AuraDB Free**.
+2. Pick the region closest to your Railway backend (e.g., `us-east1` / `us-east-1`) and choose **Create empty instance**.
+3. Save the generated credentials file outside the repository and record:
+   - `NEO4J_URI` (`neo4j+s://<8-char-instance-id>.databases.neo4j.io` — always use the Instance ID, not the display name)
+   - `NEO4J_USERNAME` (matches the downloaded `.txt` file, e.g., `neo4j` or `<instance-id>`)
+   - `NEO4J_PASSWORD` (shown once)
+   - `NEO4J_DATABASE` (matches the downloaded `.txt` file, e.g., `neo4j` or `<instance-id>`)
+
+### Step 6.2: Build Gold Graph Parquets & Upload Idempotently
+From your local workstation (with Neo4j credentials configured in local `.env`):
+
+```bash
+# 1. Build the 18 Gold Graph Parquet tables + G10 Referential Integrity Gate
+uv run python -m ingestion.build_graph_gold
+
+# 2. Dry-run validation (0 network calls)
+uv run python -m ingestion.upload_neo4j --dry-run
+
+# 3. Apply 7 UNIQUE constraints + 4 indexes and bulk-load via MERGE (idempotent)
+uv run python -m ingestion.upload_neo4j
+
+# 4. Verify live AuraDB node & relationship parity against graph_build_summary.json
+uv run python -m ingestion.upload_neo4j --verify-only
+# Expected: [VERIFY-ONLY] Live Neo4j parity passed=True (nodes=39,705/39,705, edges=344,758/344,758)
+```
+
+### Step 6.3: Enable GraphRAG on Railway & Verify Cutover
+1. In Railway → backend service → **Variables**, set:
+   - `NEO4J_URI=neo4j+s://<instance-id>.databases.neo4j.io`
+   - `NEO4J_USERNAME=<your-username>`
+   - `NEO4J_PASSWORD=<your-password>`
+   - `NEO4J_DATABASE=<your-database>`
+   - `ENABLE_GRAPH_RETRIEVER=true`
+   - `ENABLE_GRAPH_TEXT_TO_CYPHER=true`
+2. Wait for Railway to restart and confirm `/health` reports `"neo4j": "ok"`:
+   ```bash
+   curl -fsS https://<your-railway-domain>/health
+   ```
+3. Run the opt-in 5-query GraphRAG smoke test against the live deployment:
+   ```bash
+   uv run python scripts/smoke_test_graphrag.py --base-url https://<your-railway-domain>
+   ```
+4. Open `https://<your-vercel-domain>/admin` and confirm the **GraphRAG Usage Rate** KPI card increments (Postgres automatically migrates `usage_events.graph_used` on startup via `ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS graph_used BOOLEAN NOT NULL DEFAULT FALSE`).
+
+### Step 6.4: AuraDB Free 72-Hour Inactivity Keep-Warm Hygiene
+- Neo4j AuraDB Free automatically **pauses** instances after **72 hours (3 days)** of zero query activity (and deletes them after 30 days paused).
+- To keep your free instance warm, configure a lightweight external uptime monitor (e.g., UptimeRobot, Cron-job.org, or a daily GitHub Actions cron) to send `GET https://<your-railway-domain>/health` once every **24–48 hours**. Because `/health` executes `neo4j_driver.verify_connectivity()`, it keeps AuraDB active with negligible load.
+- If an instance ever pauses, click **Resume** in `console.neo4j.io` — the backend's retry/degradation logic automatically recovers once AuraDB returns to `Running`.
+
+### Step 6.5: Instant Zero-Redeploy Rollback
+If Neo4j AuraDB experiences an outage or you want to revert to Phase 1 (Qdrant-only) immediately:
+1. In Railway → backend service → **Variables**, set:
+   ```dotenv
+   ENABLE_GRAPH_RETRIEVER=false
+   ```
+2. Railway restarts the existing container with zero code changes or redeploys:
+   - `GET /health` returns `"status": "ok"` with `"neo4j": "disabled"`.
+   - `query_planner` automatically routes all queries to Qdrant Hybrid + vPIC VIN.
+   - `ResponseCard` hides `GraphConnectionsCard` automatically whenever `graph_relationships` is empty.

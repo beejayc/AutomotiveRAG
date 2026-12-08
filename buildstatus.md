@@ -12,8 +12,8 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 2 (`ftr-graph-rag`) — Neo4j AuraDB Knowledge Graph + Hybrid GraphRAG |
-| **Current Sprint** | **Sprint 12** (`APPROVED_BY_HUMAN`) |
-| **Next Sprint Allowed to Start** | **Sprint 13** *(ready to start once Neo4j AuraDB is provisioned)* |
+| **Current Sprint** | **Sprint 13** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Phase 2 (`ftr-graph-rag`) Production Cutover** *(once Sprint 13 is approved by Human Reviewer)* |
 | **Last Updated** | 2026-12-08 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v2: **Qdrant Hybrid (`automotive_safety_v1`) + Neo4j AuraDB Free Knowledge Graph + vPIC VIN** · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
@@ -38,7 +38,7 @@
 | **Sprint 10** | Graph Config, Contracts & `Neo4jGraphRetriever` (Hybrid Cypher) | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-10-walkthrough.md` | 28/28 Sprint 10 (175/175 full suite) | Approved (2026-12-08) |
 | **Sprint 11** | LangGraph Planner, Smart Merge, Grader Calibration & API Wiring | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-11-walkthrough.md` | 5 new Sprint 11 (30/30 flow+api+llm, 180/180 full suite) | Approved (2026-12-08) |
 | **Sprint 12** | Frontend Knowledge Graph Connections UI & `/admin` Graph Telemetry | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-12-walkthrough.md` | 2 new Sprint 12 (10/10 API, 182/182 full suite) + frontend `typecheck`/`lint`/`build` | Approved (2026-12-08) |
-| **Sprint 13** | End-to-End Integration, Docker/CI Hygiene & AuraDB Production Cutover | `NOT_STARTED` | `docs/sprints/sprint-13-walkthrough.md` | — | Pending |
+| **Sprint 13** | End-to-End Integration, Docker/CI Hygiene & AuraDB Production Cutover | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-13-walkthrough.md` | 182/182 full suite + frontend build + `docker build` (no `.env`) + AuraDB parity (`39,705`/`344,758`) | Pending |
 
 ---
 
@@ -307,6 +307,29 @@
   - `GraphConnectionsCard` returns `null` when `relationships.length === 0`, expands by default for `<= 4` links, and collapses by default for `> 4` links.
   - Ready for Sprint 13: add `scripts/smoke_test_graphrag.py`, add GraphRAG gates to `.github/workflows/ci.yml`, update `docs/deployment-runbook.md` and `README.md`, and verify `docker build`.
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 13`
+
+### Sprint 13 — End-to-End Integration, CI/CD Hygiene & AuraDB Production Cutover (2026-12-08)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-13-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-13-walkthrough.md)
+- **Files Created / Modified:**
+  - `scripts/smoke_test_graphrag.py`
+  - `.github/workflows/ci.yml`
+  - `docs/deployment-runbook.md`
+  - `README.md`
+  - `docs/sprints/sprint-13-walkthrough.md`
+  - `buildstatus.md`
+- **Test Results:**
+  - `uv run python -m ingestion.upload_neo4j --verify-only` → `Live Neo4j parity passed=True (nodes=39,705/39,705, edges=344,758/344,758)`
+  - `uv run ruff check src/rag/ tests/rag/ scripts/smoke_test_graphrag.py` → `All checks passed!`
+  - `uv run python scripts/smoke_test_graphrag.py --dry-run` → `5 canonical GraphRAG queries validated (0 network calls)`
+  - `uv run pytest tests/ -q` → `182 passed, 0 failed` (0 regressions)
+  - `cd frontend && npm run typecheck && npm run lint && npm run build` → `0 errors, 0 warnings`
+  - `docker build -t autosafety-rag-backend:graph-rag .` + `.env` check → `Built cleanly, Verified: no .env inside image`
+- **Notes / Gotchas for Production Cutover:**
+  - Add `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`, `ENABLE_GRAPH_RETRIEVER=true`, and `ENABLE_GRAPH_TEXT_TO_CYPHER=true` to Railway before merging `ftr-graph-rag` into `master`.
+  - Set `ENABLE_GRAPH_RETRIEVER=false` in Railway for instant zero-redeploy rollback to Phase 1 Qdrant-only mode.
+  - Configure a periodic `GET /health` ping (every 24–48h) to prevent Neo4j AuraDB Free's 72-hour inactivity auto-pause.
+- **Human Review Decision:** `[ ] Approved for Final Phase 2 Cutover` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown

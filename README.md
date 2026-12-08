@@ -140,7 +140,7 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
 GitHub Actions workflows in [`.github/workflows/`](.github/workflows/):
-- **`ci.yml`** — Runs on every PR and push to `main`/`master`: Gitleaks secret scan, `ruff`, Presidio Zero-PII & Urgent Banner safety gates, RAG test suite, frontend build, and Docker build hygiene check.
+- **`ci.yml`** — Runs on every PR and push to `main`/`master`: Gitleaks secret scan, `ruff`, Presidio Zero-PII & Urgent Banner safety gates, **Cypher Read-Only Guardrail Gate**, Graph ingestion/loader tests, RAG test suite, frontend build, and Docker build hygiene check.
 - **`deploy.yml`** — Automatically deploys to Railway and Vercel after `CI` passes on `main`/`master`.
 
 ---
@@ -155,7 +155,9 @@ GitHub Actions workflows in [`.github/workflows/`](.github/workflows/):
 ├── tests/                      # Offline unit, guardrail, GraphRAG flow, ingestion & API contract tests
 ├── docs/
 │   ├── deployment-runbook.md   # Railway, Vercel, PostgreSQL, Qdrant, Neo4j AuraDB & CI/CD setup guide
-│   └── sprints/                # Sprint 0–12 walkthroughs
+│   └── sprints/                # Sprint 0–13 walkthroughs
+├── scripts/
+│   └── smoke_test_graphrag.py  # Opt-in 5-query live GraphRAG benchmark script
 ├── Dockerfile                  # CPU-only production backend container (Railway)
 ├── railway.toml                # Railway build & /health deployment config
 ├── pyproject.toml              # Python dependencies & ruff/pytest config
