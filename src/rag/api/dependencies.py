@@ -40,6 +40,7 @@ from rag.observability.usage_repo import (
     UsageRepo,
 )
 from rag.retrieval.base import RetrieverRegistry
+from rag.retrieval.knowledge_graph import Neo4jGraphRetriever
 from rag.retrieval.qdrant_hybrid import QdrantHybridRetriever
 from rag.retrieval.vpic_vin import VPICVinRetriever
 
@@ -71,6 +72,7 @@ class AppContainer:
     usage_repo: UsageRepo
     pii_scrubber: PresidioPIIScrubber
     qdrant_client: Any | None = None
+    neo4j_driver: Any | None = None
     langfuse_client: Any | None = None
     langsmith_client: Any | None = None
     postgres_cm: Any | None = None
@@ -117,7 +119,16 @@ async def build_app_container(settings: RagSettings) -> AppContainer:
         await usage_repo.init_schema()
         logger.info("DATABASE_URL unset; using MemorySaver and InMemoryUsageRepo.")
 
-    # Retrieval registry: Qdrant Hybrid (when URL configured) + NHTSA vPIC VIN
+    # Generative OpenRouter LLMs (only built if key is configured)
+    planner_llm: Any = None
+    drafter_llm: Any = None
+    fast_llm: Any = None
+    if settings.openrouter_api_key and settings.openrouter_api_key.get_secret_value().strip():
+        planner_llm = build_openrouter_llm(settings, "planner")
+        drafter_llm = build_openrouter_llm(settings, "drafter")
+        fast_llm = build_openrouter_llm(settings, "fast")
+
+    # Retrieval registry: Qdrant Hybrid + NHTSA vPIC VIN + optional Neo4j Graph (Phase 2)
     registry = RetrieverRegistry()
     qdrant_client: Any | None = None
     if settings.qdrant_url and settings.qdrant_url.strip():
@@ -140,6 +151,31 @@ async def build_app_container(settings: RagSettings) -> AppContainer:
         )
     registry.register(VPICVinRetriever())
 
+    neo4j_driver: Any | None = None
+    if settings.enable_graph_retriever and settings.neo4j_uri and settings.neo4j_uri.strip():
+        from neo4j import AsyncGraphDatabase
+
+        neo4j_password = (
+            settings.neo4j_password.get_secret_value()
+            if settings.neo4j_password is not None
+            else ""
+        )
+        neo4j_driver = AsyncGraphDatabase.driver(
+            settings.neo4j_uri.strip(),
+            auth=(settings.neo4j_username, neo4j_password),
+        )
+        registry.register(
+            Neo4jGraphRetriever(
+                driver=neo4j_driver,
+                database=settings.neo4j_database,
+                fast_llm=fast_llm,
+                enable_text_to_cypher=settings.enable_graph_text_to_cypher,
+                max_results=settings.graph_max_results,
+                timeout_seconds=settings.graph_query_timeout_seconds,
+            )
+        )
+        logger.info("Initialized Neo4jGraphRetriever (database=%s).", settings.neo4j_database)
+
     # Decision engine & guardrails
     decision_engine = create_decision_engine(settings)
     pii_scrubber = PresidioPIIScrubber()
@@ -147,15 +183,6 @@ async def build_app_container(settings: RagSettings) -> AppContainer:
         pii_scrubber=pii_scrubber,
         safety_checker=decision_engine,
     )
-
-    # Generative OpenRouter LLMs (only built if key is configured)
-    planner_llm: Any = None
-    drafter_llm: Any = None
-    fast_llm: Any = None
-    if settings.openrouter_api_key and settings.openrouter_api_key.get_secret_value().strip():
-        planner_llm = build_openrouter_llm(settings, "planner")
-        drafter_llm = build_openrouter_llm(settings, "drafter")
-        fast_llm = build_openrouter_llm(settings, "fast")
 
     graph_deps = GraphDependencies(
         settings=settings,
@@ -185,6 +212,7 @@ async def build_app_container(settings: RagSettings) -> AppContainer:
         usage_repo=usage_repo,
         pii_scrubber=pii_scrubber,
         qdrant_client=qdrant_client,
+        neo4j_driver=neo4j_driver,
         langfuse_client=langfuse_client,
         langsmith_client=langsmith_client,
         postgres_cm=postgres_cm,
@@ -212,6 +240,16 @@ async def close_app_container(container: AppContainer) -> None:
                 close_fn()
             except Exception as exc:
                 logger.warning("Error closing QdrantClient: %s", exc)
+
+    if container.neo4j_driver is not None:
+        close_fn = getattr(container.neo4j_driver, "close", None)
+        if callable(close_fn):
+            try:
+                res = close_fn()
+                if hasattr(res, "__await__"):
+                    await res
+            except Exception as exc:
+                logger.warning("Error closing Neo4j driver: %s", exc)
 
     if container.langfuse_client is not None:
         flush_fn = getattr(container.langfuse_client, "flush", None)

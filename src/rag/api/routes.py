@@ -468,12 +468,32 @@ async def health_endpoint(
             qdrant_status = "error"
             qdrant_ok = False
 
-    overall_ok = presidio_ok and postgres_ok and qdrant_ok
+    neo4j_status = "disabled"
+    neo4j_ok = True
+    if container.settings.enable_graph_retriever:
+        if container.neo4j_driver is None:
+            neo4j_status = "degraded"
+            neo4j_ok = False
+        else:
+            try:
+                verify_fn = container.neo4j_driver.verify_connectivity
+                res = verify_fn()
+                if hasattr(res, "__await__"):
+                    await res
+                neo4j_status = "ok"
+                neo4j_ok = True
+            except Exception as exc:
+                logger.warning("Neo4j health check failed: %s", exc)
+                neo4j_status = "degraded"
+                neo4j_ok = False
+
+    overall_ok = presidio_ok and postgres_ok and qdrant_ok and neo4j_ok
     return {
         "status": "ok" if overall_ok else "degraded",
         "checks": {
             "qdrant": qdrant_status,
             "postgres": "ok" if postgres_ok else "error",
             "presidio": "ok" if presidio_ok else "error",
+            "neo4j": neo4j_status,
         },
     }

@@ -32,7 +32,13 @@ from rag.llm.protocols import (
     SufficiencyResult,
 )
 from rag.retrieval.base import RetrieverRegistry
-from rag.schemas import ChatResponse, EvidenceItem, QueryPlan, SubQuery
+from rag.schemas import (
+    ChatResponse,
+    EvidenceItem,
+    GraphRelationship,
+    QueryPlan,
+    SubQuery,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -924,3 +930,420 @@ async def test_out_of_poc_scope_skips_retrieval_and_abstains_honestly(
         "response_validator",
         "persist_state",
     ]
+
+
+# ---------------------------------------------------------------------------
+# Sprint 11: Parallel Qdrant + Neo4j Graph Fan-Out, Smart Merge & Isolation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_parallel_qdrant_and_graph_smart_merge_and_surfacing(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify parallel Qdrant + Neo4j fan-out, Smart Merge, and ChatResponse.graph_relationships."""
+    decision = ScriptedDecisionEngine(
+        intent_fn=lambda _q, _h: IntentResult(intent_label="safety_query", confidence=0.96),
+    )
+    planner_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: QueryPlan(
+            sub_queries=[
+                SubQuery(
+                    id="sq-qdrant",
+                    query_text="2022 Ford F-150 recall 24V-031",
+                    datasource="qdrant_hybrid",
+                    doc_types=["recall"],
+                    vehicle_keys=["FORD|F-150|2022"],
+                ),
+                SubQuery(
+                    id="sq-graph",
+                    query_text="Investigation lineage for 24V-031",
+                    datasource="knowledge_graph",
+                    graph_intent="investigation_lineage",
+                    campaign_ids=["24V-031"],
+                ),
+            ],
+            resolved_vehicle_key="FORD|F-150|2022",
+        )
+    )
+    drafter_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: DraftOutput(
+            human_summary="NHTSA investigation PE24001 led to recall 24V-031 for the 2022 Ford F-150.",
+            detailed_markdown="### Official Safety Records\nRecall 24V-031 [1].",
+        )
+    )
+    fast_llm = ScriptedStructuredLLM(lambda _i, _s, _u: DraftOutput(human_summary="unused"))
+
+    qdrant_text = (
+        "Official NHTSA Recall 24V-031 (Full Qdrant Narrative): Ford Motor Company is recalling "
+        "certain 2022 F-150 vehicles because the rear axle hub bolt may fatigue and break, "
+        "leading to loss of drive power or rollaway risk. Dealers will replace the rear axle shaft assembly."
+    )
+    graph_rel = GraphRelationship(
+        source_label="Investigation",
+        source_id="PE24001",
+        relationship="LED_TO",
+        target_label="Recall",
+        target_id="24V-031",
+        summary="Investigation PE24001 led to Recall 24V-031",
+    )
+
+    qdrant_ret = FakeRetriever(
+        "qdrant_hybrid",
+        lambda _sq: [
+            EvidenceItem(
+                point_id="pt-qdrant-24v031",
+                doc_type="recall",
+                source_authority="official_safety",
+                source_id="24V-031",
+                vehicle_keys=["FORD|F-150|2022"],
+                campaign_ids=["24V-031"],
+                source_url="https://www.nhtsa.gov/recalls?nhtsaId=24V031000",
+                text=qdrant_text,
+                retrieval_score=0.88,
+            )
+        ],
+    )
+    graph_ret = FakeRetriever(
+        "knowledge_graph",
+        lambda _sq: [
+            EvidenceItem(
+                point_id="pt-graph-24v031",
+                doc_type="recall",
+                source_authority="official_safety",
+                source_id="24V-031",
+                vehicle_keys=["FORD|F-150|2022"],
+                campaign_ids=["24V-031"],
+                text="Graph Lineage: PE24001 -> 24V-031.",
+                retrieval_score=0.92,
+                graph_relationships=[graph_rel],
+            )
+        ],
+    )
+    registry = RetrieverRegistry()
+    registry.register(qdrant_ret)
+    registry.register(graph_ret)
+
+    settings = _make_settings().model_copy(update={"enable_graph_retriever": True})
+    deps = GraphDependencies(
+        settings=settings,
+        intent_classifier=decision,
+        context_grader=decision,
+        retriever_registry=registry,
+        guardrail_pipeline=ResponseGuardrailPipeline(
+            pii_scrubber=presidio_scrubber,
+            safety_checker=decision,
+        ),
+        planner_llm=planner_llm,
+        drafter_llm=drafter_llm,
+        fast_llm=fast_llm,
+    )
+
+    graph = build_rag_graph(deps, checkpointer=MemorySaver())
+    result = await graph.ainvoke(
+        {
+            "session_id": "sess-graph-merge",
+            "turn_id": "turn-1",
+            "user_query": "What investigation led to recall 24V-031 on 2022 Ford F-150?",
+        },
+        config={"configurable": {"thread_id": "sess-graph-merge"}},
+    )
+
+    resp = ChatResponse.model_validate(result["final_response"])
+    assert resp.status == "answered"
+    # Smart Merge collapsed duplicate (recall, 24V-031) into 1 item keeping richer Qdrant text + higher score + Graph link
+    assert len(resp.evidence_by_authority.official_safety) == 1
+    merged_item = resp.evidence_by_authority.official_safety[0]
+    assert "Full Qdrant Narrative" in merged_item.text
+    assert merged_item.retrieval_score == 0.92
+    assert len(resp.graph_relationships) == 1
+    assert resp.graph_relationships[0].source_id == "PE24001"
+    assert resp.graph_relationships[0].relationship == "LED_TO"
+    assert resp.graph_relationships[0].target_id == "24V-031"
+    # Drafter received | graph_links= annotation
+    assert "graph_links=PE24001-[LED_TO]->24V-031" in drafter_llm.calls[0][1]
+    assert resp.execution_trace is not None
+    assert set(resp.execution_trace.datasources_queried) == {"qdrant_hybrid", "knowledge_graph"}
+
+
+@pytest.mark.anyio
+async def test_dropped_graph_item_relationships_do_not_leak(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify relationships from graph items graded < 2 are excluded from ChatResponse."""
+    decision = ScriptedDecisionEngine(
+        intent_fn=lambda _q, _h: IntentResult(intent_label="safety_query", confidence=0.95),
+        grade_fn=lambda _i, chunks: [
+            ChunkGrade(
+                point_id=c.point_id,
+                score=3 if c.point_id == "pt-keep" else 1,
+                confidence=0.9,
+            )
+            for c in chunks
+        ],
+    )
+    planner_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: QueryPlan(
+            sub_queries=[
+                SubQuery(id="sq-1", query_text="2022 Ford F-150 recalls", datasource="qdrant_hybrid"),
+                SubQuery(
+                    id="sq-2",
+                    query_text="Unrelated graph stats",
+                    datasource="knowledge_graph",
+                    graph_intent="defect_stats",
+                ),
+            ],
+            resolved_vehicle_key="FORD|F-150|2022",
+        )
+    )
+    drafter_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: DraftOutput(
+            human_summary="Verified recall 24V-031 applies to the 2022 Ford F-150.",
+            detailed_markdown="### Official Safety Records\nRecall 24V-031 [1].",
+        )
+    )
+    fast_llm = ScriptedStructuredLLM(lambda _i, _s, _u: DraftOutput(human_summary="unused"))
+
+    registry = RetrieverRegistry()
+    registry.register(
+        FakeRetriever(
+            "qdrant_hybrid",
+            lambda _sq: [
+                EvidenceItem(
+                    point_id="pt-keep",
+                    doc_type="recall",
+                    source_authority="official_safety",
+                    source_id="24V-031",
+                    text="Official recall 24V-031.",
+                    retrieval_score=0.9,
+                )
+            ],
+        )
+    )
+    registry.register(
+        FakeRetriever(
+            "knowledge_graph",
+            lambda _sq: [
+                EvidenceItem(
+                    point_id="pt-drop",
+                    doc_type="complaint",
+                    source_authority="owner_report",
+                    source_id="graph:defect_stats:FORD|F-150|2022:EXTERIOR_LIGHTING",
+                    text="Unrelated exterior lighting stats.",
+                    retrieval_score=0.5,
+                    graph_relationships=[
+                        GraphRelationship(
+                            source_label="Vehicle",
+                            source_id="FORD|F-150|2022",
+                            relationship="HAS_DEFECT_STATS",
+                            target_label="Component",
+                            target_id="EXTERIOR_LIGHTING",
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+
+    settings = _make_settings().model_copy(update={"enable_graph_retriever": True})
+    deps = GraphDependencies(
+        settings=settings,
+        intent_classifier=decision,
+        context_grader=decision,
+        retriever_registry=registry,
+        guardrail_pipeline=ResponseGuardrailPipeline(
+            pii_scrubber=presidio_scrubber,
+            safety_checker=decision,
+        ),
+        planner_llm=planner_llm,
+        drafter_llm=drafter_llm,
+        fast_llm=fast_llm,
+    )
+
+    graph = build_rag_graph(deps, checkpointer=MemorySaver())
+    result = await graph.ainvoke(
+        {
+            "session_id": "sess-drop-graph",
+            "turn_id": "turn-1",
+            "user_query": "Check 2022 Ford F-150 recalls",
+        },
+        config={"configurable": {"thread_id": "sess-drop-graph"}},
+    )
+
+    resp = ChatResponse.model_validate(result["final_response"])
+    assert resp.graph_relationships == []
+
+
+@pytest.mark.anyio
+async def test_graph_feature_flag_off_downgrades_to_qdrant(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify knowledge_graph SubQuery downgrades to qdrant_hybrid when flag is False."""
+    decision = ScriptedDecisionEngine(
+        intent_fn=lambda _q, _h: IntentResult(intent_label="safety_query", confidence=0.95),
+    )
+    planner_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: QueryPlan(
+            sub_queries=[
+                SubQuery(
+                    id="sq-g",
+                    query_text="Shared powertrain for 2022 Toyota Camry",
+                    datasource="knowledge_graph",
+                    graph_intent="shared_powertrain",
+                    vehicle_keys=["TOYOTA|CAMRY|2022"],
+                )
+            ],
+            resolved_vehicle_key="TOYOTA|CAMRY|2022",
+        )
+    )
+    drafter_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: DraftOutput(
+            human_summary="Found recall 24V-100 for 2022 Toyota Camry.",
+            detailed_markdown="### Official Safety Records\nRecall 24V-100 [1].",
+        )
+    )
+    fast_llm = ScriptedStructuredLLM(lambda _i, _s, _u: DraftOutput(human_summary="unused"))
+
+    qdrant_ret = FakeRetriever(
+        "qdrant_hybrid",
+        lambda _sq: [
+            EvidenceItem(
+                point_id="pt-q1",
+                doc_type="recall",
+                source_authority="official_safety",
+                source_id="24V-100",
+                text="Toyota Camry recall 24V-100.",
+                retrieval_score=0.85,
+            )
+        ],
+    )
+    registry = RetrieverRegistry()
+    registry.register(qdrant_ret)
+
+    settings = _make_settings().model_copy(update={"enable_graph_retriever": False})
+    deps = GraphDependencies(
+        settings=settings,
+        intent_classifier=decision,
+        context_grader=decision,
+        retriever_registry=registry,
+        guardrail_pipeline=ResponseGuardrailPipeline(
+            pii_scrubber=presidio_scrubber,
+            safety_checker=decision,
+        ),
+        planner_llm=planner_llm,
+        drafter_llm=drafter_llm,
+        fast_llm=fast_llm,
+    )
+
+    graph = build_rag_graph(deps, checkpointer=MemorySaver())
+    result = await graph.ainvoke(
+        {
+            "session_id": "sess-flag-off",
+            "turn_id": "turn-1",
+            "user_query": "Shared powertrain recalls for 2022 Toyota Camry",
+        },
+        config={"configurable": {"thread_id": "sess-flag-off"}},
+    )
+
+    resp = ChatResponse.model_validate(result["final_response"])
+    assert len(qdrant_ret.received_queries) == 1
+    assert qdrant_ret.received_queries[0].datasource == "qdrant_hybrid"
+    assert qdrant_ret.received_queries[0].graph_intent is None
+    assert resp.graph_relationships == []
+
+
+@pytest.mark.anyio
+async def test_urgent_recall_via_graph_hoists_and_passes_guardrails(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify DO_NOT_DRIVE recall from knowledge_graph hoists into urgent_advisories."""
+    decision = ScriptedDecisionEngine(
+        intent_fn=lambda _q, _h: IntentResult(intent_label="safety_query", confidence=0.97),
+    )
+    planner_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: QueryPlan(
+            sub_queries=[
+                SubQuery(
+                    id="sq-pt-urgent",
+                    query_text="Shared powertrain urgent recalls for 2022 Toyota Camry",
+                    datasource="knowledge_graph",
+                    graph_intent="shared_powertrain",
+                    vehicle_keys=["TOYOTA|CAMRY|2022"],
+                )
+            ],
+            resolved_vehicle_key="TOYOTA|CAMRY|2022",
+        )
+    )
+    drafter_llm = ScriptedStructuredLLM(
+        lambda _i, _s, _u: DraftOutput(
+            human_summary=(
+                "URGENT DO NOT DRIVE advisory under NHTSA Recall 24V-777 affects sibling "
+                "powertrain vehicle 2022 Toyota RAV4."
+            ),
+            detailed_markdown="### Official Safety Records\nDo Not Drive Recall 24V-777 [1].",
+        )
+    )
+    fast_llm = ScriptedStructuredLLM(lambda _i, _s, _u: DraftOutput(human_summary="unused"))
+
+    registry = RetrieverRegistry()
+    registry.register(
+        FakeRetriever(
+            "knowledge_graph",
+            lambda _sq: [
+                EvidenceItem(
+                    point_id="pt-graph-urgent",
+                    doc_type="recall",
+                    source_authority="official_safety",
+                    source_id="24V-777",
+                    vehicle_keys=["TOYOTA|CAMRY|2022", "TOYOTA|RAV4|2022"],
+                    campaign_ids=["24V-777"],
+                    do_not_drive=True,
+                    text="DO NOT DRIVE Recall 24V-777 on shared powertrain sibling TOYOTA|RAV4|2022.",
+                    retrieval_score=0.95,
+                    graph_relationships=[
+                        GraphRelationship(
+                            source_label="Vehicle",
+                            source_id="TOYOTA|CAMRY|2022",
+                            relationship="SHARES_POWERTRAIN_WITH",
+                            target_label="Vehicle",
+                            target_id="TOYOTA|RAV4|2022",
+                            summary="Shared 2.5L ICE powertrain",
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+
+    settings = _make_settings().model_copy(update={"enable_graph_retriever": True})
+    deps = GraphDependencies(
+        settings=settings,
+        intent_classifier=decision,
+        context_grader=decision,
+        retriever_registry=registry,
+        guardrail_pipeline=ResponseGuardrailPipeline(
+            pii_scrubber=presidio_scrubber,
+            safety_checker=decision,
+        ),
+        planner_llm=planner_llm,
+        drafter_llm=drafter_llm,
+        fast_llm=fast_llm,
+    )
+
+    graph = build_rag_graph(deps, checkpointer=MemorySaver())
+    result = await graph.ainvoke(
+        {
+            "session_id": "sess-graph-urgent",
+            "turn_id": "turn-1",
+            "user_query": "Any urgent sibling powertrain recalls for 2022 Toyota Camry?",
+        },
+        config={"configurable": {"thread_id": "sess-graph-urgent"}},
+    )
+
+    resp = ChatResponse.model_validate(result["final_response"])
+    assert len(resp.urgent_advisories) == 1
+    assert resp.urgent_advisories[0].advisory_type == "DO_NOT_DRIVE"
+    assert resp.urgent_advisories[0].campaign_id == "24V-777"
+    assert resp.guardrails.urgent_banner_verified is True
+    assert len(resp.graph_relationships) == 1
+    assert resp.graph_relationships[0].relationship == "SHARES_POWERTRAIN_WITH"

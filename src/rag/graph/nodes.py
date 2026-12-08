@@ -60,6 +60,7 @@ from rag.schemas import (
     EvidenceByAuthority,
     EvidenceItem,
     ExecutionTrace,
+    GraphRelationship,
     GuardrailReport,
     OwnerReportEvidence,
     QueryPlan,
@@ -180,7 +181,7 @@ def extract_deterministic_entities(user_query: str) -> dict[str, Any]:
     campaign_ids: list[str] = []
     for raw in raw_campaigns:
         canon = canonicalize_campaign_id(raw)
-        value = canon.canonical if canon is not None else raw.upper().replace("-", "")
+        value = canon.campaign_id if canon is not None else raw.upper().replace("-", "")
         if value not in campaign_ids:
             campaign_ids.append(value)
 
@@ -257,8 +258,12 @@ def _canonicalize_sub_query(
         Canonicalized ``SubQuery`` ready for ``Send()`` dispatch.
     """
     datasource = sq.datasource
+    graph_intent = sq.graph_intent
     if datasource == "knowledge_graph" and not enable_graph_retriever:
         datasource = "qdrant_hybrid"
+        graph_intent = None
+    elif datasource != "knowledge_graph":
+        graph_intent = None
 
     canon_makes = [
         m for raw in sq.makes if (m := canonicalize_make(raw)) is not None
@@ -279,7 +284,7 @@ def _canonicalize_sub_query(
     canon_campaigns: list[str] = []
     for raw_cid in sq.campaign_ids:
         canon = canonicalize_campaign_id(raw_cid)
-        val = canon.canonical if canon is not None else raw_cid.strip().upper()
+        val = canon.campaign_id if canon is not None else raw_cid.strip().upper()
         if val and val not in canon_campaigns:
             canon_campaigns.append(val)
 
@@ -288,6 +293,7 @@ def _canonicalize_sub_query(
         update={
             "id": scoped_id,
             "datasource": datasource,
+            "graph_intent": graph_intent,
             "makes": list(dict.fromkeys(canon_makes)),
             "models": list(dict.fromkeys(canon_models)),
             "vehicle_keys": list(dict.fromkeys(canon_vkeys)),
@@ -844,15 +850,21 @@ async def retrieve_worker_node(
         logger.warning("Skipping unregistered datasource=%r: %s", sub_query.datasource, exc)
         return {"raw_context": []}
 
+    timeout_seconds = (
+        max(deps.worker_timeout_seconds, deps.settings.graph_query_timeout_seconds)
+        if sub_query.datasource == "knowledge_graph"
+        else deps.worker_timeout_seconds
+    )
+
     try:
         items = await asyncio.wait_for(
             adapter.retrieve(sub_query),
-            timeout=deps.worker_timeout_seconds,
+            timeout=timeout_seconds,
         )
     except asyncio.TimeoutError:
         logger.warning(
             "Retriever timeout (%.1fs) for datasource=%r sub_query=%r",
-            deps.worker_timeout_seconds,
+            timeout_seconds,
             sub_query.datasource,
             sub_query.id,
         )
@@ -871,6 +883,50 @@ async def retrieve_worker_node(
         for item in items
     ]
     return {"raw_context": stamped}
+
+
+def _dedupe_graph_relationships(
+    relationships: list[GraphRelationship],
+) -> list[GraphRelationship]:
+    """Deduplicate ``GraphRelationship`` items by ``(source_id, relationship, target_id)``."""
+    seen: set[tuple[str, str, str]] = set()
+    unique: list[GraphRelationship] = []
+    for rel in relationships:
+        key = (rel.source_id, rel.relationship, rel.target_id)
+        if key not in seen:
+            seen.add(key)
+            unique.append(rel)
+    return unique
+
+
+def _smart_merge_evidence(existing: EvidenceItem, incoming: EvidenceItem) -> EvidenceItem:
+    """Merge duplicate ``(doc_type, source_id)`` evidence from Qdrant + Knowledge Graph.
+
+    Keeps the richer (longer) grounded narrative text, higher ``retrieval_score``,
+    OR-merged safety flags, unioned entity lists, and deduplicated
+    ``graph_relationships``.
+    """
+    primary = incoming if len(incoming.text.strip()) > len(existing.text.strip()) else existing
+    secondary = existing if primary is incoming else incoming
+
+    merged_rels = _dedupe_graph_relationships(
+        list(existing.graph_relationships) + list(incoming.graph_relationships)
+    )
+    return primary.model_copy(
+        update={
+            "retrieval_score": max(existing.retrieval_score, incoming.retrieval_score),
+            "do_not_drive": existing.do_not_drive or incoming.do_not_drive,
+            "park_outside": existing.park_outside or incoming.park_outside,
+            "crash_flag": existing.crash_flag or incoming.crash_flag,
+            "fire_flag": existing.fire_flag or incoming.fire_flag,
+            "vehicle_keys": list(dict.fromkeys([*existing.vehicle_keys, *incoming.vehicle_keys])),
+            "campaign_ids": list(dict.fromkeys([*existing.campaign_ids, *incoming.campaign_ids])),
+            "dtc_codes": list(dict.fromkeys([*existing.dtc_codes, *incoming.dtc_codes])),
+            "source_url": primary.source_url or secondary.source_url,
+            "event_date": primary.event_date or secondary.event_date,
+            "graph_relationships": merged_rels,
+        }
+    )
 
 
 async def merge_context_node(
@@ -903,13 +959,16 @@ async def merge_context_node(
         else all_raw
     )
 
-    # Deduplicate by (doc_type, source_id), preserving highest retrieval_score
+    # Smart Merge by (doc_type, source_id): preserve richer text, higher score,
+    # OR-merged safety flags, and unioned graph_relationships.
     deduped_map: dict[tuple[str, str], EvidenceItem] = {}
     for item in batch_items:
         key = (item.doc_type, item.source_id)
         existing = deduped_map.get(key)
-        if existing is None or item.retrieval_score > existing.retrieval_score:
+        if existing is None:
             deduped_map[key] = item
+        else:
+            deduped_map[key] = _smart_merge_evidence(existing, item)
 
     merged = sorted(
         deduped_map.values(),
@@ -1244,6 +1303,9 @@ async def persist_state_node(
     graded = _coerce_evidence_items(state.get("graded_context"))
     advisories = _coerce_urgent_advisories(state.get("urgent_advisories"))
     evidence_by_authority, citations = _partition_evidence_by_authority(graded)
+    surviving_graph_relationships = _dedupe_graph_relationships(
+        [rel for item in graded for rel in item.graph_relationships]
+    )
 
     disclaimers = [STANDARD_SAFETY_DISCLAIMER]
     if evidence_by_authority.owner_report.items:
@@ -1291,6 +1353,7 @@ async def persist_state_node(
         ),
         evidence_by_authority=evidence_by_authority,
         citations=citations,
+        graph_relationships=surviving_graph_relationships,
         guardrails=guardrails,
         follow_up_suggestions=list(state.get("follow_up_suggestions") or []),
         execution_trace=execution_trace_model,

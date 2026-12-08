@@ -257,7 +257,12 @@ async def test_health_endpoint_ok_and_degraded(
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["checks"] == {"qdrant": "ok", "postgres": "ok", "presidio": "ok"}
+    assert body["checks"] == {
+        "qdrant": "ok",
+        "postgres": "ok",
+        "presidio": "ok",
+        "neo4j": "disabled",
+    }
 
     app_deg, _, _ = _build_test_app(presidio_scrubber, qdrant_healthy=False)
     async with httpx.AsyncClient(
@@ -541,3 +546,82 @@ def test_langsmith_enabled_in_dev_and_disabled_in_prod(
     assert len(emitted) == 5
     assert any(item["key"] == "user_helpful" and item["score"] == 1.0 for item in fake_ls.feedback)
     assert record_langsmith_feedback("00000000-0000-0000-0000-000000000001", helpful=True) == []
+
+
+# ---------------------------------------------------------------------------
+# 6. Sprint 11: /health Neo4j Probe & /api/v1/chat graph_relationships
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_health_neo4j_probe_and_chat_graph_relationships(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify /health reports neo4j ok/degraded when enabled and /chat returns graph_relationships."""
+    from rag.schemas import GraphRelationship
+
+    class _FakeNeo4jDriver:
+        def __init__(self, healthy: bool = True) -> None:
+            self._healthy = healthy
+
+        async def verify_connectivity(self) -> None:
+            if not self._healthy:
+                raise RuntimeError("Neo4j unreachable")
+
+    app_ok, _, _ = _build_test_app(presidio_scrubber, qdrant_healthy=True)
+    app_ok.state.container.settings = app_ok.state.container.settings.model_copy(
+        update={"enable_graph_retriever": True}
+    )
+    app_ok.state.container.neo4j_driver = _FakeNeo4jDriver(healthy=True)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_ok), base_url="http://test"
+    ) as client:
+        res_ok = await client.get("/health")
+    assert res_ok.status_code == 200
+    assert res_ok.json()["status"] == "ok"
+    assert res_ok.json()["checks"]["neo4j"] == "ok"
+
+    # Degraded Neo4j connectivity
+    app_ok.state.container.neo4j_driver = _FakeNeo4jDriver(healthy=False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_ok), base_url="http://test"
+    ) as client:
+        res_deg = await client.get("/health")
+    assert res_deg.status_code == 200
+    assert res_deg.json()["status"] == "degraded"
+    assert res_deg.json()["checks"]["neo4j"] == "degraded"
+
+    # Verify /api/v1/chat serializes graph_relationships from ChatResponse
+    rel = GraphRelationship(
+        source_label="Investigation",
+        source_id="PE24001",
+        relationship="LED_TO",
+        target_label="Recall",
+        target_id="23V651000",
+        summary="Investigation PE24001 led to Recall 23V651000",
+    )
+    app_chat, _, _ = _build_test_app(presidio_scrubber, qdrant_healthy=True)
+    # Inject a lightweight graph returning a validated response containing graph_relationships
+    orig_graph = app_chat.state.container.graph
+
+    class _GraphWithRelationships:
+        async def ainvoke(self, graph_input: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+            state = await orig_graph.ainvoke(graph_input, config=config)
+            final = dict(state["final_response"])
+            final["graph_relationships"] = [rel.model_dump()]
+            state["final_response"] = final
+            return state
+
+    app_chat.state.container.graph = _GraphWithRelationships()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_chat), base_url="http://test"
+    ) as client:
+        res_chat = await client.post(
+            "/api/v1/chat",
+            json={"message": "Check 2022 Hyundai Santa Fe recalls", "session_id": "sess-gr-1"},
+        )
+    assert res_chat.status_code == 200
+    body = res_chat.json()
+    assert len(body["graph_relationships"]) == 1
+    assert body["graph_relationships"][0]["relationship"] == "LED_TO"

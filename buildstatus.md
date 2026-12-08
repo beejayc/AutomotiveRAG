@@ -12,8 +12,8 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 2 (`ftr-graph-rag`) — Neo4j AuraDB Knowledge Graph + Hybrid GraphRAG |
-| **Current Sprint** | **Sprint 10** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Sprint 11** *(once Sprint 10 is approved by Human Reviewer)* |
+| **Current Sprint** | **Sprint 11** (`AWAITING_HUMAN_REVIEW`) |
+| **Next Sprint Allowed to Start** | **Sprint 12** *(once Sprint 11 is approved by Human Reviewer)* |
 | **Last Updated** | 2026-12-08 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v2: **Qdrant Hybrid (`automotive_safety_v1`) + Neo4j AuraDB Free Knowledge Graph + vPIC VIN** · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
@@ -35,8 +35,8 @@
 | **Sprint 7** | Docker, GitHub Actions CI/CD & Cloud Deployment | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-07-walkthrough.md` | `docker build` + `/health` 200 + `ruff` + 68/68 RAG + frontend build | Pending |
 | **Sprint 8** | Gold Knowledge Graph Builder & Referential Integrity Gate | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-08-walkthrough.md` | 8/8 Sprint 8 (141/141 full suite) + 39,705 nodes / 344,758 edges (G10 RI passed) | Approved (2026-12-08) |
 | **Sprint 9** | Neo4j AuraDB Schema Constraints & Idempotent Bulk Loader | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-09-walkthrough.md` | 6/6 Sprint 9 (147/147 full suite) + `--dry-run` validated 18 Parquets | Approved (2026-12-08) |
-| **Sprint 10** | Graph Config, Contracts & `Neo4jGraphRetriever` (Hybrid Cypher) | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-10-walkthrough.md` | 28/28 Sprint 10 (175/175 full suite) | Pending |
-| **Sprint 11** | LangGraph Planner, Smart Merge, Grader Calibration & API Wiring | `NOT_STARTED` | `docs/sprints/sprint-11-walkthrough.md` | — | Pending |
+| **Sprint 10** | Graph Config, Contracts & `Neo4jGraphRetriever` (Hybrid Cypher) | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-10-walkthrough.md` | 28/28 Sprint 10 (175/175 full suite) | Approved (2026-12-08) |
+| **Sprint 11** | LangGraph Planner, Smart Merge, Grader Calibration & API Wiring | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-11-walkthrough.md` | 5 new Sprint 11 (30/30 flow+api+llm, 180/180 full suite) | Pending |
 | **Sprint 12** | Frontend Knowledge Graph Connections UI & `/admin` Graph Telemetry | `NOT_STARTED` | `docs/sprints/sprint-12-walkthrough.md` | — | Pending |
 | **Sprint 13** | End-to-End Integration, Docker/CI Hygiene & AuraDB Production Cutover | `NOT_STARTED` | `docs/sprints/sprint-13-walkthrough.md` | — | Pending |
 
@@ -240,7 +240,7 @@
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 10`
 
 ### Sprint 10 — Graph Config, Schemas & `Neo4jGraphRetriever` (Hybrid Cypher Engine) (2026-12-08)
-- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Status:** `APPROVED_BY_HUMAN`
 - **Walkthrough:** [sprint-10-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-10-walkthrough.md)
 - **Files Created / Modified:**
   - `src/rag/config.py`
@@ -258,7 +258,30 @@
 - **Notes / Gotchas for Next Sprint:**
   - `Neo4jGraphRetriever` implements `RetrieverAdapter` (`datasource_name = "knowledge_graph"`), executes strictly via `session.execute_read(...)`, fails closed (`[]`) on unsafe Cypher or Neo4j errors, and attaches structured `GraphRelationship` items to every `EvidenceItem`.
   - `EvidenceItem.graph_relationships` and `ChatResponse.graph_relationships` are now in place for Sprint 11's smart `(doc_type, source_id)` merge in `merge_context_node`, grader rubric calibration in `gemini_decision.py`, and surviving-evidence extraction in `persist_state_node`.
-- **Human Review Decision:** `[ ] Approved to proceed to Sprint 11` / `[ ] Changes requested: ...`
+- **Human Review Decision:** `[x] Approved to proceed to Sprint 11`
+
+### Sprint 11 — LangGraph Planner, Smart Merge, Grader Calibration & FastAPI Wiring (2026-12-08)
+- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Walkthrough:** [sprint-11-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-11-walkthrough.md)
+- **Files Created / Modified:**
+  - `src/rag/graph/prompts.py`
+  - `src/rag/llm/gemini_decision.py`
+  - `src/rag/graph/nodes.py`
+  - `src/rag/api/dependencies.py`
+  - `src/rag/api/routes.py`
+  - `tests/rag/test_graph_flow.py`
+  - `tests/rag/test_api.py`
+  - `docs/sprints/sprint-11-walkthrough.md`
+  - `buildstatus.md`
+- **Test Results:**
+  - `uv run ruff check src/rag/ tests/rag/` → `All checks passed!`
+  - `uv run pytest tests/rag/test_graph_flow.py tests/rag/test_api.py tests/rag/test_llm_clients.py -v` → `30 passed, 0 failed`
+  - `uv run pytest tests/ -q` → `180 passed, 0 failed` (0 regressions)
+- **Notes / Gotchas for Next Sprint:**
+  - `ChatResponse.graph_relationships` is populated strictly from surviving graded evidence and serialized by both `/api/v1/chat` and `/api/v1/chat/stream`.
+  - Fixed a latent `CanonicalCampaignId.canonical` → `.campaign_id` attribute bug in `src/rag/graph/nodes.py` when canonicalizing campaign IDs.
+  - Ready for Sprint 12: add `graph_used` / `graph_query_rate` to `usage_events` & `MetricsSummaryResponse`, sync `frontend/src/types/rag.ts`, render `GraphConnectionsCard.tsx` in `ResponseCard.tsx`, and add the GraphRAG KPI card to `/admin`.
+- **Human Review Decision:** `[ ] Approved to proceed to Sprint 12` / `[ ] Changes requested: ...`
 
 ### Template for Next Agent
 ```markdown
