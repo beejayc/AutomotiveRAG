@@ -13,6 +13,7 @@ dependencies = [
     "langfuse>=2.50.0",
     "langgraph>=0.2.50",
     "langgraph-checkpoint-postgres>=2.0.0",
+    "neo4j>=5.25.0",
     "presidio-analyzer>=2.2.355",
     "presidio-anonymizer>=2.2.355",
     "psycopg[binary,pool]>=3.2.0",
