@@ -34,6 +34,15 @@ export type DatasourceName = "qdrant_hybrid" | "vpic_vin" | "knowledge_graph";
 
 export type UrgentAdvisoryType = "DO_NOT_DRIVE" | "PARK_OUTSIDE";
 
+export interface GraphRelationship {
+  source_label: string;
+  source_id: string;
+  relationship: string;
+  target_label: string;
+  target_id: string;
+  summary: string;
+}
+
 export interface EvidenceItem {
   point_id: string;
   doc_type: DocType;
@@ -53,6 +62,7 @@ export interface EvidenceItem {
   retrieval_score: number;
   grader_score: number | null;
   sub_query_id: string;
+  graph_relationships?: GraphRelationship[];
 }
 
 export interface ChatRequest {
@@ -138,6 +148,7 @@ export interface ChatResponse {
   answer: AnswerBody;
   evidence_by_authority: EvidenceByAuthority;
   citations: CitationItem[];
+  graph_relationships: GraphRelationship[];
   guardrails: GuardrailReport;
   follow_up_suggestions: string[];
   execution_trace: ExecutionTrace | null;
@@ -187,6 +198,7 @@ export interface MetricsSummaryResponse {
   citation_ctr: number;
   helpfulness_rate: number | null;
   avg_latency_ms: number;
+  graph_query_rate: number;
   top_vehicles: TopVehicleStat[];
 }
 
@@ -223,5 +235,6 @@ export interface HealthResponse {
     qdrant: string;
     postgres: string;
     presidio: string;
+    neo4j?: string;
   };
 }

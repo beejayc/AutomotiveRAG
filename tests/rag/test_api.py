@@ -625,3 +625,89 @@ async def test_health_neo4j_probe_and_chat_graph_relationships(
     body = res_chat.json()
     assert len(body["graph_relationships"]) == 1
     assert body["graph_relationships"][0]["relationship"] == "LED_TO"
+
+
+# ---------------------------------------------------------------------------
+# 7. Sprint 12: GraphRAG Usage Telemetry & Pydantic <-> TypeScript Parity
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_metrics_summary_graph_query_rate_aggregation(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify graph_used tracking and graph_query_rate rollup in /api/v1/metrics/summary."""
+    from rag.observability.usage_repo import USAGE_EVENTS_SCHEMA_SQL
+
+    # Confirm Postgres DDL includes idempotent ALTER TABLE migration for graph_used
+    assert "graph_used BOOLEAN NOT NULL DEFAULT FALSE" in USAGE_EVENTS_SCHEMA_SQL
+    assert (
+        "ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS graph_used BOOLEAN NOT NULL DEFAULT FALSE"
+        in USAGE_EVENTS_SCHEMA_SQL
+    )
+
+    app, _, _ = _build_test_app(presidio_scrubber)
+    orig_graph = app.state.container.graph
+    turn_counter = {"n": 0}
+
+    class _AlternatingGraph:
+        async def ainvoke(
+            self, graph_input: dict[str, Any], config: dict[str, Any]
+        ) -> dict[str, Any]:
+            turn_counter["n"] += 1
+            state = await orig_graph.ainvoke(graph_input, config=config)
+            final = dict(state["final_response"])
+            trace = dict(final.get("execution_trace") or {})
+            if turn_counter["n"] == 1:
+                trace["datasources_queried"] = ["qdrant_hybrid"]
+            else:
+                trace["datasources_queried"] = ["qdrant_hybrid", "knowledge_graph"]
+            final["execution_trace"] = trace
+            state["final_response"] = final
+            return state
+
+    app.state.container.graph = _AlternatingGraph()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        r1 = await client.post(
+            "/api/v1/chat",
+            json={"message": "Check 2022 Hyundai Santa Fe recalls", "session_id": "sess-g1"},
+        )
+        assert r1.status_code == 200
+        r2 = await client.post(
+            "/api/v1/chat",
+            json={"message": "Which sibling models share this powertrain?", "session_id": "sess-g2"},
+        )
+        assert r2.status_code == 200
+
+        metrics_res = await client.get(
+            "/api/v1/metrics/summary?days=7",
+            headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
+        )
+        assert metrics_res.status_code == 200
+        summary = MetricsSummaryResponse.model_validate(metrics_res.json())
+        assert summary.total_queries == 2
+        assert summary.graph_query_rate == 0.5
+
+
+def test_pydantic_typescript_graph_contract_parity() -> None:
+    """Verify frontend/src/types/rag.ts mirrors Sprint 12 Pydantic GraphRAG fields."""
+    from pathlib import Path
+
+    from rag.schemas import GraphRelationship
+
+    ts_path = Path(__file__).resolve().parents[2] / "frontend" / "src" / "types" / "rag.ts"
+    ts_src = ts_path.read_text(encoding="utf-8")
+
+    # GraphRelationship interface fields match Pydantic model fields
+    assert "export interface GraphRelationship" in ts_src
+    for field_name in GraphRelationship.model_fields:
+        assert f"{field_name}:" in ts_src, f"Missing GraphRelationship.{field_name} in rag.ts"
+
+    # ChatResponse and MetricsSummaryResponse include Sprint 12 fields
+    assert "graph_relationships: GraphRelationship[];" in ts_src
+    assert "graph_query_rate: number;" in ts_src
+    assert "graph_query_rate" in MetricsSummaryResponse.model_fields
+    assert "graph_relationships" in ChatResponse.model_fields

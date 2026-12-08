@@ -36,8 +36,10 @@ CREATE TABLE IF NOT EXISTS usage_events (
     pii_redactions_count INTEGER NOT NULL DEFAULT 0,
     latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     helpful BOOLEAN,
-    citation_clicks INTEGER NOT NULL DEFAULT 0
+    citation_clicks INTEGER NOT NULL DEFAULT 0,
+    graph_used BOOLEAN NOT NULL DEFAULT FALSE
 );
+ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS graph_used BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_usage_events_created_at ON usage_events (created_at);
 CREATE INDEX IF NOT EXISTS idx_usage_events_turn_id ON usage_events (turn_id);
 """
@@ -78,6 +80,7 @@ class UsageEvent(BaseModel):
     latency_ms: float = Field(default=0.0, ge=0.0)
     helpful: bool | None = None
     citation_clicks: int = Field(default=0, ge=0)
+    graph_used: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -97,6 +100,10 @@ def usage_event_from_chat_response(response: ChatResponse) -> UsageEvent:
         urgent_type = "DO_NOT_DRIVE" if "DO_NOT_DRIVE" in types else "PARK_OUTSIDE"
 
     trace = response.execution_trace
+    graph_used = bool(
+        (trace is not None and "knowledge_graph" in trace.datasources_queried)
+        or response.graph_relationships
+    )
     return UsageEvent(
         session_id=response.session_id,
         turn_id=response.turn_id,
@@ -110,6 +117,7 @@ def usage_event_from_chat_response(response: ChatResponse) -> UsageEvent:
         grader_retries=trace.grader_retries if trace else 0,
         pii_redactions_count=response.guardrails.pii_redactions_applied,
         latency_ms=trace.latency_ms if trace else 0.0,
+        graph_used=graph_used,
     )
 
 
@@ -225,6 +233,7 @@ class InMemoryUsageRepo:
         )
         total_pii = sum(e.pii_redactions_count for e in recent)
         turns_with_clicks = sum(1 for e in recent if e.citation_clicks > 0)
+        graph_queries = sum(1 for e in recent if e.graph_used)
         rated = [e.helpful for e in recent if e.helpful is not None]
         helpfulness_rate = (
             round(sum(1 for h in rated if h) / len(rated), 4) if rated else None
@@ -252,6 +261,7 @@ class InMemoryUsageRepo:
             citation_ctr=round(turns_with_clicks / total, 4),
             helpfulness_rate=helpfulness_rate,
             avg_latency_ms=avg_latency,
+            graph_query_rate=round(graph_queries / total, 4),
             top_vehicles=top_vehicles,
         )
 
@@ -315,18 +325,19 @@ class PostgresUsageRepo:
                 created_at, session_id, turn_id, status, intent_label,
                 vehicle_make, vehicle_model, vehicle_year, vin_decoded,
                 urgent_advisory_type, grader_retries, pii_redactions_count,
-                latency_ms, helpful, citation_clicks
+                latency_ms, helpful, citation_clicks, graph_used
             )
             VALUES (
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
                 %s, %s, %s,
-                %s, %s, %s
+                %s, %s, %s, %s
             )
             ON CONFLICT (turn_id) DO UPDATE SET
                 status = EXCLUDED.status,
                 latency_ms = EXCLUDED.latency_ms,
-                pii_redactions_count = EXCLUDED.pii_redactions_count
+                pii_redactions_count = EXCLUDED.pii_redactions_count,
+                graph_used = EXCLUDED.graph_used
         """
         params = (
             event.created_at,
@@ -344,6 +355,7 @@ class PostgresUsageRepo:
             event.latency_ms,
             event.helpful,
             event.citation_clicks,
+            event.graph_used,
         )
         async with pool.connection() as conn:
             await conn.execute(sql, params)
@@ -410,7 +422,8 @@ class PostgresUsageRepo:
                 COALESCE(SUM(CASE WHEN citation_clicks > 0 THEN 1 ELSE 0 END), 0)::INT AS turns_with_clicks,
                 COALESCE(SUM(CASE WHEN helpful IS TRUE THEN 1 ELSE 0 END), 0)::INT AS helpful_yes,
                 COALESCE(SUM(CASE WHEN helpful IS NOT NULL THEN 1 ELSE 0 END), 0)::INT AS helpful_total,
-                COALESCE(AVG(latency_ms), 0.0)::DOUBLE PRECISION AS avg_latency_ms
+                COALESCE(AVG(latency_ms), 0.0)::DOUBLE PRECISION AS avg_latency_ms,
+                COALESCE(SUM(CASE WHEN graph_used THEN 1 ELSE 0 END), 0)::INT AS graph_queries
             FROM usage_events
             WHERE created_at >= %s
         """
@@ -445,6 +458,7 @@ class PostgresUsageRepo:
             helpful_yes,
             helpful_total,
             avg_latency_ms,
+            graph_queries,
         ) = row
 
         top_vehicles = [
@@ -470,6 +484,7 @@ class PostgresUsageRepo:
                 round(helpful_yes / helpful_total, 4) if helpful_total > 0 else None
             ),
             avg_latency_ms=round(float(avg_latency_ms), 2),
+            graph_query_rate=round(graph_queries / total, 4),
             top_vehicles=top_vehicles,
         )
 

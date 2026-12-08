@@ -9,7 +9,7 @@ Exposes all 8 endpoints specified in ``System Design (RAG).md`` (§8):
 - ``POST /api/v1/feedback`` — Record user helpfulness rating (Postgres + Langfuse).
 - ``POST /api/v1/metrics/citation-click`` — Track official citation click-throughs.
 - ``GET /api/v1/metrics/summary`` — Admin-authenticated KPI summary for ``/admin``.
-- ``GET /health`` — Readiness probe reporting ``qdrant``, ``postgres``, and ``presidio``.
+- ``GET /health`` — Readiness probe reporting ``qdrant``, ``postgres``, ``presidio``, and ``neo4j``.
 """
 
 from __future__ import annotations
@@ -444,7 +444,7 @@ async def metrics_summary_endpoint(
 async def health_endpoint(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
-    """Readiness probe reporting live status of ``qdrant``, ``postgres``, and ``presidio``.
+    """Readiness probe reporting live status of ``qdrant``, ``postgres``, ``presidio``, and ``neo4j``.
 
     Args:
         container: Active ``AppContainer``.

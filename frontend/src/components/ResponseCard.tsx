@@ -28,6 +28,7 @@ import type {
   EvidenceItem,
   ResponseStatus,
 } from "@/types/rag";
+import { GraphConnectionsCard } from "./GraphConnectionsCard";
 import { UrgentBanner } from "./UrgentBanner";
 
 interface ResponseCardProps {
@@ -312,6 +313,12 @@ export function ResponseCard({
         advisories={response.urgent_advisories}
         onAdvisoryLinkClick={handleCitationClick}
       />
+
+      {/* 2b. Knowledge Graph Connections (rendered only when Neo4j links exist) */}
+      {response.graph_relationships &&
+        response.graph_relationships.length > 0 && (
+          <GraphConnectionsCard relationships={response.graph_relationships} />
+        )}
 
       {/* 3. Detailed Markdown Explanation */}
       {response.answer.detailed_markdown &&

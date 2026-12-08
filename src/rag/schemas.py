@@ -265,4 +265,5 @@ class MetricsSummaryResponse(BaseModel):
     citation_ctr: float = Field(default=0.0, ge=0.0, le=1.0)
     helpfulness_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     avg_latency_ms: float = Field(default=0.0, ge=0.0)
+    graph_query_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     top_vehicles: list[TopVehicleStat] = Field(default_factory=list)

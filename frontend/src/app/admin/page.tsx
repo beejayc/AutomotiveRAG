@@ -9,6 +9,7 @@ import {
   Clock,
   ExternalLink,
   KeyRound,
+  Network,
   RefreshCw,
   ShieldCheck,
   ThumbsUp,
@@ -166,8 +167,8 @@ export default function AdminDashboardPage() {
 
       {/* Loading Skeleton */}
       {loading && !metrics && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 9 }).map((_, idx) => (
             <div
               key={idx}
               className="h-28 animate-pulse rounded-2xl border border-slate-200 bg-white p-4"
@@ -179,7 +180,7 @@ export default function AdminDashboardPage() {
       {/* KPI Grid */}
       {metrics && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <KpiCard
               title="Total Queries"
               value={metrics.total_queries.toLocaleString()}
@@ -229,6 +230,12 @@ export default function AdminDashboardPage() {
               value={formatPercent(metrics.helpfulness_rate)}
               subtitle={`Avg latency: ${Math.round(metrics.avg_latency_ms)} ms`}
               icon={<ThumbsUp className="h-4 w-4 text-emerald-600" />}
+            />
+            <KpiCard
+              title="GraphRAG Usage Rate"
+              value={formatPercent(metrics.graph_query_rate)}
+              subtitle="Turns querying Neo4j Knowledge Graph"
+              icon={<Network className="h-4 w-4 text-violet-600" />}
             />
           </div>
 
