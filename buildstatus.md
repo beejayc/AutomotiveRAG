@@ -12,8 +12,8 @@
 | Field | Value |
 |---|---|
 | **Active Phase** | Phase 2 (`ftr-graph-rag`) — Neo4j AuraDB Knowledge Graph + Hybrid GraphRAG |
-| **Current Sprint** | **Sprint 13** (`AWAITING_HUMAN_REVIEW`) |
-| **Next Sprint Allowed to Start** | **Phase 2 (`ftr-graph-rag`) Production Cutover** *(once Sprint 13 is approved by Human Reviewer)* |
+| **Current Sprint** | **Sprint 13** (`APPROVED_BY_HUMAN` — Phase 2 Complete) |
+| **Next Sprint Allowed to Start** | **Production Cutover** *(Merge `ftr-graph-rag` → `master` via PR)* |
 | **Last Updated** | 2026-12-08 |
 | **Locked Architecture Choices** | Backend: **Railway** (FastAPI + Postgres + CPU FastEmbed + Presidio) · Frontend: **Vercel** (Next.js) · Models: **Hybrid** (OpenRouter generative + Direct Google `v1beta` `gemini-decision-1`) · Retrieval v2: **Qdrant Hybrid (`automotive_safety_v1`) + Neo4j AuraDB Free Knowledge Graph + vPIC VIN** · Monitoring: **Langfuse Cloud + Postgres `usage_events`** · CI/CD: **GitHub Actions** |
 
@@ -38,7 +38,7 @@
 | **Sprint 10** | Graph Config, Contracts & `Neo4jGraphRetriever` (Hybrid Cypher) | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-10-walkthrough.md` | 28/28 Sprint 10 (175/175 full suite) | Approved (2026-12-08) |
 | **Sprint 11** | LangGraph Planner, Smart Merge, Grader Calibration & API Wiring | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-11-walkthrough.md` | 5 new Sprint 11 (30/30 flow+api+llm, 180/180 full suite) | Approved (2026-12-08) |
 | **Sprint 12** | Frontend Knowledge Graph Connections UI & `/admin` Graph Telemetry | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-12-walkthrough.md` | 2 new Sprint 12 (10/10 API, 182/182 full suite) + frontend `typecheck`/`lint`/`build` | Approved (2026-12-08) |
-| **Sprint 13** | End-to-End Integration, Docker/CI Hygiene & AuraDB Production Cutover | `AWAITING_HUMAN_REVIEW` | `docs/sprints/sprint-13-walkthrough.md` | 182/182 full suite + frontend build + `docker build` (no `.env`) + AuraDB parity (`39,705`/`344,758`) | Pending |
+| **Sprint 13** | End-to-End Integration, Docker/CI Hygiene & AuraDB Production Cutover | `APPROVED_BY_HUMAN` | `docs/sprints/sprint-13-walkthrough.md` | 182/182 full suite + frontend build + `docker build` (no `.env`) + AuraDB parity (`39,705`/`344,758`) | Approved (2026-12-08) |
 
 ---
 
@@ -309,7 +309,7 @@
 - **Human Review Decision:** `[x] Approved to proceed to Sprint 13`
 
 ### Sprint 13 — End-to-End Integration, CI/CD Hygiene & AuraDB Production Cutover (2026-12-08)
-- **Status:** `AWAITING_HUMAN_REVIEW`
+- **Status:** `APPROVED_BY_HUMAN`
 - **Walkthrough:** [sprint-13-walkthrough.md](file:///home/nilanhome/Documents/Projects/AutomotiveRAG/docs/sprints/sprint-13-walkthrough.md)
 - **Files Created / Modified:**
   - `scripts/smoke_test_graphrag.py`
@@ -329,7 +329,7 @@
   - Add `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `NEO4J_DATABASE`, `ENABLE_GRAPH_RETRIEVER=true`, and `ENABLE_GRAPH_TEXT_TO_CYPHER=true` to Railway before merging `ftr-graph-rag` into `master`.
   - Set `ENABLE_GRAPH_RETRIEVER=false` in Railway for instant zero-redeploy rollback to Phase 1 Qdrant-only mode.
   - Configure a periodic `GET /health` ping (every 24–48h) to prevent Neo4j AuraDB Free's 72-hour inactivity auto-pause.
-- **Human Review Decision:** `[ ] Approved for Final Phase 2 Cutover` / `[ ] Changes requested: ...`
+- **Human Review Decision:** `[x] Approved for Final Phase 2 Cutover`
 
 ### Template for Next Agent
 ```markdown
