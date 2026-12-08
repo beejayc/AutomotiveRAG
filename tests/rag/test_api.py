@@ -257,7 +257,12 @@ async def test_health_endpoint_ok_and_degraded(
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["checks"] == {"qdrant": "ok", "postgres": "ok", "presidio": "ok"}
+    assert body["checks"] == {
+        "qdrant": "ok",
+        "postgres": "ok",
+        "presidio": "ok",
+        "neo4j": "disabled",
+    }
 
     app_deg, _, _ = _build_test_app(presidio_scrubber, qdrant_healthy=False)
     async with httpx.AsyncClient(
@@ -541,3 +546,168 @@ def test_langsmith_enabled_in_dev_and_disabled_in_prod(
     assert len(emitted) == 5
     assert any(item["key"] == "user_helpful" and item["score"] == 1.0 for item in fake_ls.feedback)
     assert record_langsmith_feedback("00000000-0000-0000-0000-000000000001", helpful=True) == []
+
+
+# ---------------------------------------------------------------------------
+# 6. Sprint 11: /health Neo4j Probe & /api/v1/chat graph_relationships
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_health_neo4j_probe_and_chat_graph_relationships(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify /health reports neo4j ok/degraded when enabled and /chat returns graph_relationships."""
+    from rag.schemas import GraphRelationship
+
+    class _FakeNeo4jDriver:
+        def __init__(self, healthy: bool = True) -> None:
+            self._healthy = healthy
+
+        async def verify_connectivity(self) -> None:
+            if not self._healthy:
+                raise RuntimeError("Neo4j unreachable")
+
+    app_ok, _, _ = _build_test_app(presidio_scrubber, qdrant_healthy=True)
+    app_ok.state.container.settings = app_ok.state.container.settings.model_copy(
+        update={"enable_graph_retriever": True}
+    )
+    app_ok.state.container.neo4j_driver = _FakeNeo4jDriver(healthy=True)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_ok), base_url="http://test"
+    ) as client:
+        res_ok = await client.get("/health")
+    assert res_ok.status_code == 200
+    assert res_ok.json()["status"] == "ok"
+    assert res_ok.json()["checks"]["neo4j"] == "ok"
+
+    # Degraded Neo4j connectivity
+    app_ok.state.container.neo4j_driver = _FakeNeo4jDriver(healthy=False)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_ok), base_url="http://test"
+    ) as client:
+        res_deg = await client.get("/health")
+    assert res_deg.status_code == 200
+    assert res_deg.json()["status"] == "degraded"
+    assert res_deg.json()["checks"]["neo4j"] == "degraded"
+
+    # Verify /api/v1/chat serializes graph_relationships from ChatResponse
+    rel = GraphRelationship(
+        source_label="Investigation",
+        source_id="PE24001",
+        relationship="LED_TO",
+        target_label="Recall",
+        target_id="23V651000",
+        summary="Investigation PE24001 led to Recall 23V651000",
+    )
+    app_chat, _, _ = _build_test_app(presidio_scrubber, qdrant_healthy=True)
+    # Inject a lightweight graph returning a validated response containing graph_relationships
+    orig_graph = app_chat.state.container.graph
+
+    class _GraphWithRelationships:
+        async def ainvoke(self, graph_input: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+            state = await orig_graph.ainvoke(graph_input, config=config)
+            final = dict(state["final_response"])
+            final["graph_relationships"] = [rel.model_dump()]
+            state["final_response"] = final
+            return state
+
+    app_chat.state.container.graph = _GraphWithRelationships()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_chat), base_url="http://test"
+    ) as client:
+        res_chat = await client.post(
+            "/api/v1/chat",
+            json={"message": "Check 2022 Hyundai Santa Fe recalls", "session_id": "sess-gr-1"},
+        )
+    assert res_chat.status_code == 200
+    body = res_chat.json()
+    assert len(body["graph_relationships"]) == 1
+    assert body["graph_relationships"][0]["relationship"] == "LED_TO"
+
+
+# ---------------------------------------------------------------------------
+# 7. Sprint 12: GraphRAG Usage Telemetry & Pydantic <-> TypeScript Parity
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.anyio
+async def test_metrics_summary_graph_query_rate_aggregation(
+    presidio_scrubber: PresidioPIIScrubber,
+) -> None:
+    """Verify graph_used tracking and graph_query_rate rollup in /api/v1/metrics/summary."""
+    from rag.observability.usage_repo import USAGE_EVENTS_SCHEMA_SQL
+
+    # Confirm Postgres DDL includes idempotent ALTER TABLE migration for graph_used
+    assert "graph_used BOOLEAN NOT NULL DEFAULT FALSE" in USAGE_EVENTS_SCHEMA_SQL
+    assert (
+        "ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS graph_used BOOLEAN NOT NULL DEFAULT FALSE"
+        in USAGE_EVENTS_SCHEMA_SQL
+    )
+
+    app, _, _ = _build_test_app(presidio_scrubber)
+    orig_graph = app.state.container.graph
+    turn_counter = {"n": 0}
+
+    class _AlternatingGraph:
+        async def ainvoke(
+            self, graph_input: dict[str, Any], config: dict[str, Any]
+        ) -> dict[str, Any]:
+            turn_counter["n"] += 1
+            state = await orig_graph.ainvoke(graph_input, config=config)
+            final = dict(state["final_response"])
+            trace = dict(final.get("execution_trace") or {})
+            if turn_counter["n"] == 1:
+                trace["datasources_queried"] = ["qdrant_hybrid"]
+            else:
+                trace["datasources_queried"] = ["qdrant_hybrid", "knowledge_graph"]
+            final["execution_trace"] = trace
+            state["final_response"] = final
+            return state
+
+    app.state.container.graph = _AlternatingGraph()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        r1 = await client.post(
+            "/api/v1/chat",
+            json={"message": "Check 2022 Hyundai Santa Fe recalls", "session_id": "sess-g1"},
+        )
+        assert r1.status_code == 200
+        r2 = await client.post(
+            "/api/v1/chat",
+            json={"message": "Which sibling models share this powertrain?", "session_id": "sess-g2"},
+        )
+        assert r2.status_code == 200
+
+        metrics_res = await client.get(
+            "/api/v1/metrics/summary?days=7",
+            headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
+        )
+        assert metrics_res.status_code == 200
+        summary = MetricsSummaryResponse.model_validate(metrics_res.json())
+        assert summary.total_queries == 2
+        assert summary.graph_query_rate == 0.5
+
+
+def test_pydantic_typescript_graph_contract_parity() -> None:
+    """Verify frontend/src/types/rag.ts mirrors Sprint 12 Pydantic GraphRAG fields."""
+    from pathlib import Path
+
+    from rag.schemas import GraphRelationship
+
+    ts_path = Path(__file__).resolve().parents[2] / "frontend" / "src" / "types" / "rag.ts"
+    ts_src = ts_path.read_text(encoding="utf-8")
+
+    # GraphRelationship interface fields match Pydantic model fields
+    assert "export interface GraphRelationship" in ts_src
+    for field_name in GraphRelationship.model_fields:
+        assert f"{field_name}:" in ts_src, f"Missing GraphRelationship.{field_name} in rag.ts"
+
+    # ChatResponse and MetricsSummaryResponse include Sprint 12 fields
+    assert "graph_relationships: GraphRelationship[];" in ts_src
+    assert "graph_query_rate: number;" in ts_src
+    assert "graph_query_rate" in MetricsSummaryResponse.model_fields
+    assert "graph_relationships" in ChatResponse.model_fields

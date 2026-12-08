@@ -43,11 +43,17 @@ jobs:
       - name: Sync dependencies (CPU-only + dev)
         run: uv sync --frozen
 
-      - name: Lint RAG backend (ruff)
-        run: uv run ruff check src/rag/ tests/rag/
+      - name: Lint RAG backend & GraphRAG scripts (ruff)
+        run: uv run ruff check src/rag/ tests/rag/ scripts/smoke_test_graphrag.py
 
       - name: PRD Gate — Presidio Zero-PII & Urgent Banner
         run: uv run pytest tests/rag/test_guardrails.py -v
+
+      - name: Phase 2 Gate — Cypher Read-Only Guardrail & Knowledge Graph Retriever
+        run: uv run pytest tests/rag/test_knowledge_graph.py -v
+
+      - name: Phase 2 Gate — Gold Graph Builder & Neo4j Loader (Offline)
+        run: uv run pytest tests/ingestion/test_graph_gold.py tests/ingestion/test_upload_neo4j.py -v
 
       - name: Full RAG Test Suite (Config, LLM, Retrieval, Graph, API)
         run: uv run pytest tests/rag/ -v

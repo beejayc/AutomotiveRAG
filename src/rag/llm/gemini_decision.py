@@ -27,9 +27,9 @@ _ALLOWED_NON_JAILBREAK_INTENTS: frozenset[str] = frozenset(
 
 _RELEVANCE_RUBRIC: list[str] = [
     "0: Completely irrelevant to the user's vehicle, component, code, or safety question.",
-    "1: Tangentially related (e.g., same automaker or broad system) but does not address the query.",
-    "2: Relevant evidence that meaningfully informs the user's automotive safety question.",
-    "3: Directly and specifically answers the user's vehicle, recall, TSB, DTC, or safety query.",
+    "1: Tangentially related (e.g., same automaker or broad system with no verified powertrain, lineage, or component link) and does not address the query.",
+    "2: Relevant evidence that meaningfully informs the user's automotive safety question, including graph-verified shared-powertrain sibling model recalls/investigations, investigation-to-recall lineage, DTC-to-component links, or aggregated component defect statistics.",
+    "3: Directly and specifically answers the user's vehicle, recall, TSB, DTC, multi-hop graph relationship (shared powertrain, investigation lineage, DTC-component bridge, or vehicle defect stats), or safety query.",
 ]
 
 
@@ -217,9 +217,18 @@ class GeminiDecisionEngine:
         questions: dict[str, dict[str, Any]] = {}
         for idx, chunk in enumerate(chunks):
             qid = f"chunk_{idx}"
+            graph_tag = (
+                " | graph_links="
+                + "; ".join(
+                    f"{r.source_id}-[{r.relationship}]->{r.target_id}"
+                    for r in chunk.graph_relationships[:4]
+                )
+                if chunk.graph_relationships
+                else ""
+            )
             doc_blocks.append(
                 f"[{qid}] doc_type={chunk.doc_type} | authority={chunk.source_authority} "
-                f"| source_id={chunk.source_id} | vehicles={chunk.vehicle_keys}\n"
+                f"| source_id={chunk.source_id} | vehicles={chunk.vehicle_keys}{graph_tag}\n"
                 f"{chunk.text}"
             )
             questions[qid] = {

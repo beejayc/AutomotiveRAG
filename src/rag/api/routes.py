@@ -9,7 +9,7 @@ Exposes all 8 endpoints specified in ``System Design (RAG).md`` (§8):
 - ``POST /api/v1/feedback`` — Record user helpfulness rating (Postgres + Langfuse).
 - ``POST /api/v1/metrics/citation-click`` — Track official citation click-throughs.
 - ``GET /api/v1/metrics/summary`` — Admin-authenticated KPI summary for ``/admin``.
-- ``GET /health`` — Readiness probe reporting ``qdrant``, ``postgres``, and ``presidio``.
+- ``GET /health`` — Readiness probe reporting ``qdrant``, ``postgres``, ``presidio``, and ``neo4j``.
 """
 
 from __future__ import annotations
@@ -444,7 +444,7 @@ async def metrics_summary_endpoint(
 async def health_endpoint(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
-    """Readiness probe reporting live status of ``qdrant``, ``postgres``, and ``presidio``.
+    """Readiness probe reporting live status of ``qdrant``, ``postgres``, ``presidio``, and ``neo4j``.
 
     Args:
         container: Active ``AppContainer``.
@@ -468,12 +468,32 @@ async def health_endpoint(
             qdrant_status = "error"
             qdrant_ok = False
 
-    overall_ok = presidio_ok and postgres_ok and qdrant_ok
+    neo4j_status = "disabled"
+    neo4j_ok = True
+    if container.settings.enable_graph_retriever:
+        if container.neo4j_driver is None:
+            neo4j_status = "degraded"
+            neo4j_ok = False
+        else:
+            try:
+                verify_fn = container.neo4j_driver.verify_connectivity
+                res = verify_fn()
+                if hasattr(res, "__await__"):
+                    await res
+                neo4j_status = "ok"
+                neo4j_ok = True
+            except Exception as exc:
+                logger.warning("Neo4j health check failed: %s", exc)
+                neo4j_status = "degraded"
+                neo4j_ok = False
+
+    overall_ok = presidio_ok and postgres_ok and qdrant_ok and neo4j_ok
     return {
         "status": "ok" if overall_ok else "degraded",
         "checks": {
             "qdrant": qdrant_status,
             "postgres": "ok" if postgres_ok else "error",
             "presidio": "ok" if presidio_ok else "error",
+            "neo4j": neo4j_status,
         },
     }

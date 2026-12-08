@@ -141,9 +141,18 @@ def format_evidence_for_prompt(evidence_items: list[EvidenceItem]) -> str:
             if item.vehicle_keys
             else ""
         )
+        graph_links_str = (
+            " | graph_links="
+            + "; ".join(
+                f"{r.source_id}-[{r.relationship}]->{r.target_id}"
+                for r in item.graph_relationships[:4]
+            )
+            if item.graph_relationships
+            else ""
+        )
         lines.append(
             f"[{idx}] ({item.source_authority} / {item.doc_type} / id={item.source_id}"
-            f"{vehicles_str}{flag_str})\n{item.text}"
+            f"{vehicles_str}{flag_str}{graph_links_str})\n{item.text}"
         )
     return "\n\n".join(lines)
 
@@ -172,7 +181,8 @@ def build_query_planner_system_prompt(*, enable_graph_retriever: bool = False) -
 
     Args:
         enable_graph_retriever: When ``True``, appends the Phase 2
-            ``knowledge_graph`` datasource description to the planner prompt.
+            ``knowledge_graph`` datasource guidance, routing decision matrix,
+            and ``graph_intent`` catalog to the planner prompt.
 
     Returns:
         System prompt string for the ``query_planner`` node.
@@ -181,8 +191,25 @@ def build_query_planner_system_prompt(*, enable_graph_retriever: bool = False) -
         return QUERY_PLANNER_SYSTEM_PROMPT
     return (
         QUERY_PLANNER_SYSTEM_PROMPT
-        + "\n- `knowledge_graph`: Multi-hop automotive safety graph for shared "
-        "powertrains, investigation-to-recall lineage, and defect statistics.\n"
+        + """
+- `knowledge_graph`: Multi-hop Neo4j automotive safety graph connecting Manufacturers, Vehicles, shared EPA Powertrains, Components, Recalls, Investigations, TSBs, OBD-II DTCs, and aggregated Complaint Defect Stats.
+
+### Hybrid vs. Knowledge Graph Routing Matrix
+- **Use `qdrant_hybrid` only** for free-text symptom descriptions, narrative complaint details, TSB troubleshooting text, or single-vehicle recall wording.
+- **Use `knowledge_graph` only** for pure structural/aggregation queries (e.g., "which models share an engine with X?", "top defect stats for Y", "which investigation led to recall Z?").
+- **Use BOTH `qdrant_hybrid` + `knowledge_graph` in parallel** (2–4 sub-queries) when the user asks a rich safety question that benefits from both official narrative context AND multi-hop relationships (e.g., "recalls and sibling powertrain risks for 2022 Toyota Camry", "P0301 recalls and TSBs on 2022 Ford F-150", "Hyundai park-outside recalls and root causes").
+
+### Supported `graph_intent` Values (set ONLY when `datasource="knowledge_graph"`)
+1. `shared_powertrain`: Find sibling models sharing an ICE/Hybrid or EV powertrain (`SHARES_POWERTRAIN_WITH`) and any recalls or investigations affecting those siblings.
+2. `investigation_lineage`: Trace `Investigation -[:LED_TO]-> Recall` lineage, investigated vehicles, and targeted components.
+3. `defect_stats`: Retrieve pre-aggregated owner complaint counts (`HAS_DEFECT_STATS`: complaints, crashes, fires, deaths, avg mileage) per component for a vehicle.
+4. `dtc_component_bridge`: Traverse `DTC -[:MAPS_TO_COMPONENT]-> Component` to find related Recalls and TSBs.
+5. `oem_safety_rollup`: Roll up `Manufacturer -[:PRODUCES]-> Vehicle <-[:AFFECTS]- Recall` (including `DO_NOT_DRIVE` / `PARK_OUTSIDE` filters).
+6. `custom_cypher`: Fallback for multi-hop graph questions not covered by the 5 templates above.
+
+### Graph Retry Guidance
+- On retry iterations (`retry_count > 0`), if `planner_feedback` indicates missing direct recalls for a vehicle or fault code, consider adding a `knowledge_graph` sub-query with `graph_intent="shared_powertrain"` or `graph_intent="dtc_component_bridge"`.
+"""
     )
 
 
