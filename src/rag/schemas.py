@@ -30,7 +30,26 @@ ResponseStatus = Literal[
     "refused_safety",
 ]
 DatasourceName = Literal["qdrant_hybrid", "vpic_vin", "knowledge_graph"]
+GraphIntent = Literal[
+    "shared_powertrain",
+    "investigation_lineage",
+    "defect_stats",
+    "dtc_component_bridge",
+    "oem_safety_rollup",
+    "custom_cypher",
+]
 UrgentAdvisoryType = Literal["DO_NOT_DRIVE", "PARK_OUTSIDE"]
+
+
+class GraphRelationship(BaseModel):
+    """Structured Knowledge Graph edge surfaced on evidence and ChatResponse."""
+
+    source_label: str
+    source_id: str
+    relationship: str
+    target_label: str
+    target_id: str
+    summary: str = ""
 
 
 class EvidenceItem(BaseModel):
@@ -54,6 +73,7 @@ class EvidenceItem(BaseModel):
     retrieval_score: float = 0.0
     grader_score: float | None = None
     sub_query_id: str = ""
+    graph_relationships: list[GraphRelationship] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_authority_matches_doc_type(self) -> "EvidenceItem":
@@ -72,6 +92,7 @@ class SubQuery(BaseModel):
     id: str
     query_text: str
     datasource: DatasourceName = "qdrant_hybrid"
+    graph_intent: GraphIntent | None = None
     doc_types: list[DocType] = Field(default_factory=list)
     vehicle_keys: list[str] = Field(default_factory=list)
     makes: list[str] = Field(default_factory=list)
@@ -198,6 +219,7 @@ class ChatResponse(BaseModel):
         default_factory=EvidenceByAuthority
     )
     citations: list[CitationItem] = Field(default_factory=list)
+    graph_relationships: list[GraphRelationship] = Field(default_factory=list)
     guardrails: GuardrailReport = Field(default_factory=GuardrailReport)
     follow_up_suggestions: list[str] = Field(default_factory=list)
     execution_trace: ExecutionTrace | None = None

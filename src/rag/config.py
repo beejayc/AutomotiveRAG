@@ -77,6 +77,15 @@ class RagSettings(BaseSettings):
     dense_embedding_model: str = DEFAULT_DENSE_MODEL_FASTEMBED
     sparse_embedding_model: str = DEFAULT_SPARSE_MODEL
 
+    # Neo4j AuraDB Knowledge Graph (Phase 2)
+    neo4j_uri: str | None = None
+    neo4j_username: str = "neo4j"
+    neo4j_password: SecretStr | None = None
+    neo4j_database: str = "neo4j"
+    enable_graph_text_to_cypher: bool = True
+    graph_query_timeout_seconds: float = Field(default=6.0, ge=1.0, le=30.0)
+    graph_max_results: int = Field(default=15, ge=1, le=50)
+
     # PostgreSQL (LangGraph checkpointer + usage_events analytics)
     database_url: SecretStr | None = None
 
@@ -123,6 +132,11 @@ class RagSettings(BaseSettings):
             missing.append("DATABASE_URL")
         if not _has_secret(self.admin_metrics_token):
             missing.append("ADMIN_METRICS_TOKEN")
+        if self.enable_graph_retriever:
+            if not (self.neo4j_uri and self.neo4j_uri.strip()):
+                missing.append("NEO4J_URI")
+            if not _has_secret(self.neo4j_password):
+                missing.append("NEO4J_PASSWORD")
 
         if missing:
             joined = ", ".join(missing)
