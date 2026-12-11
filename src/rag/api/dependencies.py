@@ -42,6 +42,7 @@ from rag.observability.usage_repo import (
 )
 from rag.retrieval.base import RetrieverRegistry
 from rag.retrieval.knowledge_graph import Neo4jGraphRetriever
+from rag.retrieval.nhtsa_ncap import NhtsaNcapClient
 from rag.retrieval.qdrant_hybrid import QdrantHybridRetriever
 from rag.retrieval.vpic_vin import VPICVinRetriever
 
@@ -74,6 +75,7 @@ class AppContainer:
     pii_scrubber: PresidioPIIScrubber
     qdrant_client: Any | None = None
     neo4j_driver: Any | None = None
+    ncap_client: Any | None = None
     langfuse_client: Any | None = None
     langsmith_client: Any | None = None
     postgres_cm: Any | None = None
@@ -220,6 +222,7 @@ async def build_app_container(settings: RagSettings) -> AppContainer:
         pii_scrubber=pii_scrubber,
         qdrant_client=qdrant_client,
         neo4j_driver=neo4j_driver,
+        ncap_client=NhtsaNcapClient(),
         langfuse_client=langfuse_client,
         langsmith_client=langsmith_client,
         postgres_cm=postgres_cm,

@@ -144,9 +144,10 @@ LIMIT 12
 
 COMPARISON_DISCLAIMERS: list[str] = [
     (
-        "Safety scores are deterministic indicators derived from NHTSA Recalls, "
-        "ODI Investigations, Manufacturer TSBs, Shared-Powertrain sibling records, "
-        "and unverified consumer complaints—they are not an official NHTSA 5-Star crash rating."
+        "Knowledge Graph Safety Scores (0–100) are deterministic indicators derived from "
+        "NHTSA Recalls, ODI Investigations, Manufacturer TSBs, Shared-Powertrain sibling records, "
+        "and unverified consumer complaints. Official NHTSA 5-Star NCAP Crash Test Ratings "
+        "(frontal, side, rollover) are sourced separately from api.nhtsa.gov/SafetyRatings."
     ),
     (
         "Owner complaint defect statistics (HAS_DEFECT_STATS) reflect unverified consumer "
@@ -364,6 +365,33 @@ def build_comparison_highlights(
             )
         )
 
+    # 6. Official NHTSA 5-Star Crashworthiness (NCAP)
+    ncap_rated = [
+        p for p in found if p.ncap_rating is not None and p.ncap_rating.overall_rating is not None
+    ]
+    if len(ncap_rated) >= 2:
+        max_stars = max(p.ncap_rating.overall_rating or 0 for p in ncap_rated)
+        star_winners = [
+            p for p in ncap_rated if (p.ncap_rating.overall_rating or 0) == max_stars
+        ]
+        if len(star_winners) == 1:
+            w = star_winners[0]
+            highlights.append(
+                ComparisonHighlight(
+                    category="NHTSA 5-Star Crashworthiness (NCAP)",
+                    winner_vehicle_key=w.vehicle_key,
+                    summary=f"{_label(w)} achieves a higher official NHTSA Overall Crash Rating ({max_stars}/5 Stars).",
+                )
+            )
+        else:
+            highlights.append(
+                ComparisonHighlight(
+                    category="NHTSA 5-Star Crashworthiness (NCAP)",
+                    winner_vehicle_key=None,
+                    summary=f"Both vehicles earned {max_stars}/5 Stars overall in NHTSA NCAP crash testing.",
+                )
+            )
+
     return highlights
 
 
@@ -481,8 +509,25 @@ def render_comparison_markdown(response: VehicleCompareResponse) -> str:
     def _row(metric: str, values: list[str]) -> str:
         return "| " + " | ".join([metric] + values) + " |"
 
+    def _fmt_stars(val: int | None) -> str:
+        return f"{val}/5 Stars" if val is not None else "Not Rated"
+
     vs = response.vehicles
     lines.append(_row("Graph Coverage", ["Found" if v.found_in_graph else "Not Found" for v in vs]))
+    lines.append(_row("NHTSA 5-Star Overall (NCAP)", [
+        f"**{_fmt_stars(v.ncap_rating.overall_rating)}**" if v.ncap_rating else "Not Rated"
+        for v in vs
+    ]))
+    lines.append(_row("NCAP Frontal / Side / Rollover", [
+        (
+            f"{_fmt_stars(v.ncap_rating.front_crash_rating)} · "
+            f"{_fmt_stars(v.ncap_rating.side_crash_rating)} · "
+            f"{_fmt_stars(v.ncap_rating.rollover_rating)}"
+        )
+        if v.ncap_rating
+        else "Not Rated"
+        for v in vs
+    ]))
     lines.append(_row("Safety Score (0–100)", [f"**{v.safety_score}/100**" for v in vs]))
     lines.append(_row("Risk Tier", [v.risk_tier for v in vs]))
     lines.append(_row("Official NHTSA Recalls", [str(v.recall_count) for v in vs]))
@@ -521,6 +566,36 @@ def render_comparison_markdown(response: VehicleCompareResponse) -> str:
             lines.append("_No Knowledge Graph records found for this vehicle._")
             lines.append("")
             continue
+
+        # Official NHTSA 5-Star NCAP Crashworthiness
+        if v.ncap_rating is not None:
+            ncap = v.ncap_rating
+            lines.append("### Official NHTSA 5-Star Crashworthiness (NCAP)")
+            lines.append("")
+            if ncap.vehicle_description:
+                lines.append(f"- **Tested Configuration:** {ncap.vehicle_description}")
+            lines.append(
+                f"- **Overall:** {_fmt_stars(ncap.overall_rating)} · "
+                f"**Frontal:** {_fmt_stars(ncap.front_crash_rating)} · "
+                f"**Side:** {_fmt_stars(ncap.side_crash_rating)} · "
+                f"**Rollover:** {_fmt_stars(ncap.rollover_rating)}"
+                + (
+                    f" ({ncap.rollover_possibility_pct:.1f}% rollover risk)"
+                    if ncap.rollover_possibility_pct is not None
+                    else ""
+                )
+            )
+            tech_parts = [
+                f"ESC: {ncap.electronic_stability_control}" if ncap.electronic_stability_control else "",
+                f"FCW: {ncap.forward_collision_warning}" if ncap.forward_collision_warning else "",
+                f"LDW: {ncap.lane_departure_warning}" if ncap.lane_departure_warning else "",
+            ]
+            tech_str = " · ".join(p for p in tech_parts if p)
+            if tech_str:
+                lines.append(f"- **Crash Avoidance Tech:** {tech_str}")
+            if ncap.nhtsa_url:
+                lines.append(f"- **Official NHTSA Page:** {ncap.nhtsa_url}")
+            lines.append("")
 
         # Urgent advisories
         if v.urgent_advisories:
@@ -622,11 +697,13 @@ class VehicleSafetyComparer:
         database: str = "neo4j",
         timeout_seconds: float = 8.0,
         data_as_of: str = "2026-12-05",
+        ncap_client: Any | None = None,
     ) -> None:
         self._driver = driver
         self._database = database
         self._timeout_seconds = timeout_seconds
         self._data_as_of = data_as_of
+        self._ncap_client = ncap_client
 
     async def _execute_read(
         self, cypher: str, params: dict[str, Any] | None = None
@@ -689,7 +766,12 @@ class VehicleSafetyComparer:
         model = vehicle_input.model.strip().upper()
         year = vehicle_input.year
 
-        meta_rows, defect_rows, recall_rows, inv_rows, tsb_rows, pt_rows = (
+        async def _fetch_ncap() -> Any:
+            if self._ncap_client is None:
+                return None
+            return await self._ncap_client.get_rating(year=year, make=make, model=model)
+
+        meta_rows, defect_rows, recall_rows, inv_rows, tsb_rows, pt_rows, ncap_rating = (
             await asyncio.gather(
                 self._execute_read(_CYPHER_VEHICLE_META, {"vehicle_key": vk}),
                 self._execute_read(_CYPHER_VEHICLE_DEFECT_STATS, {"vehicle_key": vk}),
@@ -697,6 +779,7 @@ class VehicleSafetyComparer:
                 self._execute_read(_CYPHER_VEHICLE_INVESTIGATIONS, {"vehicle_key": vk}),
                 self._execute_read(_CYPHER_VEHICLE_TSB_COUNT, {"vehicle_key": vk}),
                 self._execute_read(_CYPHER_VEHICLE_SHARED_POWERTRAIN, {"vehicle_key": vk}),
+                _fetch_ncap(),
             )
         )
 
@@ -709,6 +792,7 @@ class VehicleSafetyComparer:
                 found_in_graph=False,
                 safety_score=0,
                 risk_tier="Moderate",
+                ncap_rating=ncap_rating,
             )
 
         meta = meta_rows[0]
@@ -923,6 +1007,7 @@ class VehicleSafetyComparer:
             shared_powertrain_risks=pt_risks,
             shared_powertrain_peer_count=len(pt_risks),
             shared_powertrain_recall_count=total_peer_recalls,
+            ncap_rating=ncap_rating,
         )
 
     async def compare_vehicles(

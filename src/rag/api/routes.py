@@ -460,6 +460,7 @@ def _get_vehicle_comparer(container: AppContainer) -> VehicleSafetyComparer:
         database=container.settings.neo4j_database,
         timeout_seconds=max(container.settings.graph_query_timeout_seconds, 8.0),
         data_as_of=container.settings.data_as_of,
+        ncap_client=container.ncap_client,
     )
 
 

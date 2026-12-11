@@ -368,6 +368,29 @@ class SharedPowertrainRisk(BaseModel):
     sample_campaigns: list[str] = Field(default_factory=list)
 
 
+class NcapSafetyRating(BaseModel):
+    """Official NHTSA 5-Star NCAP crashworthiness & crash-avoidance ratings."""
+
+    vehicle_id: int | None = None
+    vehicle_description: str = ""
+    overall_rating: int | None = Field(default=None, ge=1, le=5)
+    front_crash_rating: int | None = Field(default=None, ge=1, le=5)
+    front_crash_driver_rating: int | None = Field(default=None, ge=1, le=5)
+    front_crash_passenger_rating: int | None = Field(default=None, ge=1, le=5)
+    side_crash_rating: int | None = Field(default=None, ge=1, le=5)
+    side_crash_driver_rating: int | None = Field(default=None, ge=1, le=5)
+    side_crash_passenger_rating: int | None = Field(default=None, ge=1, le=5)
+    side_pole_crash_rating: int | None = Field(default=None, ge=1, le=5)
+    rollover_rating: int | None = Field(default=None, ge=1, le=5)
+    rollover_possibility_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    dynamic_tip_result: str = ""
+    electronic_stability_control: str = ""
+    forward_collision_warning: str = ""
+    lane_departure_warning: str = ""
+    variants_evaluated: int = Field(default=1, ge=1)
+    nhtsa_url: str | None = None
+
+
 class VehicleSafetyProfile(BaseModel):
     """Comprehensive Knowledge Graph safety profile for one vehicle."""
 
@@ -403,6 +426,7 @@ class VehicleSafetyProfile(BaseModel):
     shared_powertrain_risks: list[SharedPowertrainRisk] = Field(default_factory=list)
     shared_powertrain_peer_count: int = Field(default=0, ge=0)
     shared_powertrain_recall_count: int = Field(default=0, ge=0)
+    ncap_rating: NcapSafetyRating | None = None
 
 
 class ComparisonHighlight(BaseModel):
