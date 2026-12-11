@@ -15,6 +15,7 @@ import {
   Printer,
   ShieldAlert,
   ShieldCheck,
+  Star,
   Wrench,
 } from "lucide-react";
 
@@ -100,6 +101,39 @@ function ScoreGauge({ score }: { score: number }) {
   );
 }
 
+function StarRatingRow({
+  rating,
+  size = "sm",
+}: {
+  rating: number | null | undefined;
+  size?: "sm" | "md";
+}) {
+  if (rating === null || rating === undefined) {
+    return <span className="text-[11px] font-medium text-slate-400">Not Rated</span>;
+  }
+  const iconClass = size === "md" ? "h-4 w-4" : "h-3.5 w-3.5";
+  return (
+    <span
+      className="inline-flex items-center gap-0.5"
+      aria-label={`${rating} out of 5 stars`}
+    >
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star
+          key={n}
+          className={`${iconClass} ${
+            n <= rating
+              ? "fill-amber-400 text-amber-500"
+              : "fill-slate-100 text-slate-300"
+          }`}
+        />
+      ))}
+      <span className="ml-1 font-mono text-[11px] font-semibold text-slate-700">
+        {rating}/5
+      </span>
+    </span>
+  );
+}
+
 interface ComparisonScorecardProps {
   data: VehicleCompareResponse;
 }
@@ -160,12 +194,37 @@ export function ComparisonScorecard({ data }: ComparisonScorecardProps) {
     return maxCount === 1 && vals[idx] === maxVal;
   };
 
+  const fmtStars = (val: number | null | undefined): string =>
+    val !== null && val !== undefined ? `${val} / 5 ★` : "Not Rated";
+
   const metricRows: Array<{
     label: string;
     sublabel?: string;
     values: string[];
     winnerIdx: number | null;
   }> = [
+    {
+      label: "NHTSA 5-Star Overall",
+      sublabel: "Proactive NCAP crashworthiness",
+      values: vehicles.map((v) => fmtStars(v.ncap_rating?.overall_rating)),
+      winnerIdx: (() => {
+        if (!bothFound) return null;
+        if (!vehicles.every((v) => v.ncap_rating?.overall_rating != null)) return null;
+        const nums = vehicles.map((v) => v.ncap_rating?.overall_rating ?? 0);
+        const idx = nums.findIndex((_, i) => isBestHigher(nums, i));
+        return idx >= 0 ? idx : null;
+      })(),
+    },
+    {
+      label: "NCAP Frontal / Side / Rollover",
+      sublabel: "Official NHTSA crash test sub-ratings",
+      values: vehicles.map((v) =>
+        v.ncap_rating
+          ? `${v.ncap_rating.front_crash_rating ?? "—"}★ · ${v.ncap_rating.side_crash_rating ?? "—"}★ · ${v.ncap_rating.rollover_rating ?? "—"}★`
+          : "Not Rated",
+      ),
+      winnerIdx: null,
+    },
     {
       label: "Safety Score",
       sublabel: "0–100 deterministic graph index",
@@ -422,6 +481,131 @@ export function ComparisonScorecard({ data }: ComparisonScorecardProps) {
             </div>
           );
         })}
+      </section>
+
+      {/* Official NHTSA 5-Star NCAP Crashworthiness */}
+      <section className="space-y-3" data-testid="ncap-crashworthiness-section">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+            <h3 className="text-sm font-bold text-slate-900">
+              NHTSA 5-Star Crashworthiness Ratings (NCAP)
+            </h3>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800">
+            Proactive Crash Test Data · api.nhtsa.gov
+          </span>
+        </div>
+
+        <div className={`grid gap-4 ${gridColsClass}`}>
+          {vehicles.map((v) => {
+            const ncap = v.ncap_rating;
+            return (
+              <div
+                key={`ncap-${v.vehicle_key}`}
+                className="print-avoid-break rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      {formatLabel(v)}
+                    </div>
+                    {ncap?.vehicle_description && (
+                      <div className="text-[11px] text-slate-500">
+                        {ncap.vehicle_description}
+                        {ncap.variants_evaluated > 1
+                          ? ` (${ncap.variants_evaluated} trims available)`
+                          : ""}
+                      </div>
+                    )}
+                  </div>
+                  {ncap?.nhtsa_url && (
+                    <a
+                      href={ncap.nhtsa_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
+                    >
+                      NHTSA Ratings
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+
+                {!ncap ? (
+                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+                    Official NHTSA 5-Star NCAP crash test ratings are not
+                    published for this model year / trim.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {/* Overall 5-Star Banner */}
+                    <div className="flex items-center justify-between rounded-xl border border-amber-200/80 bg-amber-50/50 px-3.5 py-2.5">
+                      <span className="text-xs font-bold text-slate-900">
+                        Overall Crash Rating
+                      </span>
+                      <StarRatingRow rating={ncap.overall_rating} size="md" />
+                    </div>
+
+                    {/* Sub-ratings grid */}
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      <div className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                        <span className="font-medium text-slate-700">
+                          Frontal Crash
+                        </span>
+                        <StarRatingRow rating={ncap.front_crash_rating} />
+                      </div>
+                      <div className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                        <span className="font-medium text-slate-700">
+                          Side Crash
+                        </span>
+                        <StarRatingRow rating={ncap.side_crash_rating} />
+                      </div>
+                      <div className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                        <span className="font-medium text-slate-700">
+                          Side Pole
+                        </span>
+                        <StarRatingRow rating={ncap.side_pole_crash_rating} />
+                      </div>
+                      <div className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                        <span className="font-medium text-slate-700">
+                          Rollover
+                          {ncap.rollover_possibility_pct !== null
+                            ? ` (${ncap.rollover_possibility_pct.toFixed(1)}%)`
+                            : ""}
+                        </span>
+                        <StarRatingRow rating={ncap.rollover_rating} />
+                      </div>
+                    </div>
+
+                    {/* Crash Avoidance Tech Badges */}
+                    {(ncap.electronic_stability_control ||
+                      ncap.forward_collision_warning ||
+                      ncap.lane_departure_warning) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                        {ncap.electronic_stability_control && (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-800">
+                            ESC: {ncap.electronic_stability_control}
+                          </span>
+                        )}
+                        {ncap.forward_collision_warning && (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-800">
+                            FCW: {ncap.forward_collision_warning}
+                          </span>
+                        )}
+                        {ncap.lane_departure_warning && (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-800">
+                            LDW: {ncap.lane_departure_warning}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Side-by-Side Metrics Scorecard Table */}

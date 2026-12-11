@@ -317,6 +317,27 @@ export interface SharedPowertrainRisk {
   sample_campaigns: string[];
 }
 
+export interface NcapSafetyRating {
+  vehicle_id: number | null;
+  vehicle_description: string;
+  overall_rating: number | null;
+  front_crash_rating: number | null;
+  front_crash_driver_rating: number | null;
+  front_crash_passenger_rating: number | null;
+  side_crash_rating: number | null;
+  side_crash_driver_rating: number | null;
+  side_crash_passenger_rating: number | null;
+  side_pole_crash_rating: number | null;
+  rollover_rating: number | null;
+  rollover_possibility_pct: number | null;
+  dynamic_tip_result: string;
+  electronic_stability_control: string;
+  forward_collision_warning: string;
+  lane_departure_warning: string;
+  variants_evaluated: number;
+  nhtsa_url: string | null;
+}
+
 export interface VehicleSafetyProfile {
   vehicle_key: string;
   make: string;
@@ -350,6 +371,7 @@ export interface VehicleSafetyProfile {
   shared_powertrain_risks: SharedPowertrainRisk[];
   shared_powertrain_peer_count: number;
   shared_powertrain_recall_count: number;
+  ncap_rating: NcapSafetyRating | null;
 }
 
 export interface ComparisonHighlight {
