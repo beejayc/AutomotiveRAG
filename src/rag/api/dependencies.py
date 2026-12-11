@@ -11,6 +11,7 @@ Wires all runtime components for the AutoSafety Intelligence API:
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 from dataclasses import dataclass
@@ -143,12 +144,18 @@ async def build_app_container(settings: RagSettings) -> AppContainer:
             url=settings.qdrant_url.strip(),
             api_key=qdrant_api_key,
         )
-        registry.register(
-            QdrantHybridRetriever(
-                client=qdrant_client,
-                collection_name=settings.qdrant_collection,
-            )
+        qdrant_retriever = QdrantHybridRetriever(
+            client=qdrant_client,
+            collection_name=settings.qdrant_collection,
         )
+        registry.register(qdrant_retriever)
+        # Pre-load FastEmbed dense + sparse ONNX models once at startup so
+        # concurrent first-request sub-queries never race on model initialization.
+        try:
+            await asyncio.to_thread(qdrant_retriever.warmup)
+            logger.info("Pre-warmed FastEmbed dense + sparse query models.")
+        except Exception as exc:
+            logger.warning("FastEmbed warmup skipped (will load on first query): %s", exc)
     registry.register(VPICVinRetriever())
 
     neo4j_driver: Any | None = None

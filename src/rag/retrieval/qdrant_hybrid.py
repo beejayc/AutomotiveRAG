@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import threading
 from typing import Any, Protocol, runtime_checkable
 
 from qdrant_client import QdrantClient, models
@@ -16,6 +18,8 @@ from rag.config import (
 )
 from rag.schemas import EvidenceItem, SubQuery
 
+logger = logging.getLogger(__name__)
+
 
 @runtime_checkable
 class QueryEmbedderProtocol(Protocol):
@@ -27,41 +31,69 @@ class QueryEmbedderProtocol(Protocol):
 
 
 class QueryEmbedder:
-    """Lazy-loaded CPU FastEmbed dense (BGE) + sparse (BM25) query embedder."""
+    """Thread-safe CPU FastEmbed dense (BGE) + sparse (BM25) query embedder.
+
+    Uses per-model locks so concurrent ``asyncio.to_thread`` sub-queries never
+    load duplicate ONNX model instances into RAM (which would otherwise spike
+    memory and starve CPU on constrained containers such as Railway).
+    """
 
     def __init__(
         self,
         *,
         dense_model: str = DEFAULT_DENSE_MODEL_FASTEMBED,
         sparse_model: str = DEFAULT_SPARSE_MODEL,
+        onnx_threads: int = 2,
     ) -> None:
         self.dense_model_name = dense_model
         self.sparse_model_name = sparse_model
+        self._onnx_threads = max(1, onnx_threads)
         self._dense_model: Any | None = None
         self._sparse_model: Any | None = None
+        self._dense_lock = threading.Lock()
+        self._sparse_lock = threading.Lock()
 
     def _get_dense_model(self) -> Any:
         if self._dense_model is None:
-            from fastembed import TextEmbedding
+            with self._dense_lock:
+                if self._dense_model is None:
+                    from fastembed import TextEmbedding
 
-            self._dense_model = TextEmbedding(model_name=self.dense_model_name)
+                    self._dense_model = TextEmbedding(
+                        model_name=self.dense_model_name,
+                        threads=self._onnx_threads,
+                    )
         return self._dense_model
 
     def _get_sparse_model(self) -> Any:
         if self._sparse_model is None:
-            from fastembed import SparseTextEmbedding
+            with self._sparse_lock:
+                if self._sparse_model is None:
+                    from fastembed import SparseTextEmbedding
 
-            self._sparse_model = SparseTextEmbedding(model_name=self.sparse_model_name)
+                    self._sparse_model = SparseTextEmbedding(
+                        model_name=self.sparse_model_name,
+                        threads=self._onnx_threads,
+                    )
         return self._sparse_model
+
+    def warmup(self) -> None:
+        """Eagerly load both dense and sparse ONNX models once at startup."""
+        self._get_dense_model()
+        self._get_sparse_model()
 
     def embed_dense(self, text: str) -> list[float]:
         """Embed ``text`` into a 768-dim dense float vector."""
-        vec = next(iter(self._get_dense_model().query_embed(text)))
+        model = self._get_dense_model()
+        with self._dense_lock:
+            vec = next(iter(model.query_embed(text)))
         return [float(x) for x in vec]
 
     def embed_sparse(self, text: str) -> models.SparseVector:
         """Embed ``text`` into a BM25 ``models.SparseVector``."""
-        sparse = next(iter(self._get_sparse_model().query_embed(text)))
+        model = self._get_sparse_model()
+        with self._sparse_lock:
+            sparse = next(iter(model.query_embed(text)))
         return models.SparseVector(
             indices=[int(i) for i in sparse.indices],
             values=[float(v) for v in sparse.values],
@@ -151,6 +183,12 @@ class QdrantHybridRetriever:
         self._embedder: QueryEmbedderProtocol = embedder or QueryEmbedder()
         self.collection_name = collection_name
         self.prefetch_multiplier = max(1, prefetch_multiplier)
+
+    def warmup(self) -> None:
+        """Pre-load local embedding models if supported by the active embedder."""
+        warmup_fn = getattr(self._embedder, "warmup", None)
+        if callable(warmup_fn):
+            warmup_fn()
 
     @classmethod
     def from_settings(

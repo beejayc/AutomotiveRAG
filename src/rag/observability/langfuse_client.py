@@ -9,12 +9,31 @@ and production.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from rag.config import RagSettings
 from rag.schemas import GuardrailReport
 
 logger = logging.getLogger(__name__)
+
+_HEX_32_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def normalize_langfuse_trace_id(trace_id: str | None) -> str | None:
+    """Normalize a UUID or hex string into Langfuse v3's 32-char lowercase hex trace ID.
+
+    Langfuse v3 (OpenTelemetry-backed) requires ``trace_id`` to be exactly 32
+    lowercase hexadecimal characters without hyphens. Passing a hyphenated UUID
+    raises ``ValueError: invalid literal for int() with base 16`` inside
+    ``CallbackHandler``.
+    """
+    if not trace_id:
+        return None
+    cleaned = trace_id.strip().replace("-", "").lower()
+    if _HEX_32_RE.match(cleaned):
+        return cleaned
+    return None
 
 
 def is_langfuse_configured(settings: RagSettings) -> bool:
@@ -90,8 +109,9 @@ def build_langfuse_callback(
         build_langfuse_client(settings)
 
         kwargs: dict[str, Any] = {"public_key": settings.langfuse_public_key}
-        if trace_id:
-            kwargs["trace_context"] = {"trace_id": trace_id}
+        normalized_trace_id = normalize_langfuse_trace_id(trace_id)
+        if normalized_trace_id:
+            kwargs["trace_context"] = {"trace_id": normalized_trace_id}
         return CallbackHandler(**kwargs)
     except Exception as exc:
         logger.warning("Failed to build Langfuse CallbackHandler: %s", exc)
@@ -134,11 +154,13 @@ def record_langfuse_scores(
     if active_client is None or not trace_id:
         return []
 
+    resolved_trace_id = normalize_langfuse_trace_id(trace_id) or trace_id
+
     scores: list[dict[str, Any]] = []
     if guardrails is not None:
         scores.append(
             {
-                "trace_id": trace_id,
+                "trace_id": resolved_trace_id,
                 "name": "pii_redactions",
                 "value": float(guardrails.pii_redactions_applied),
                 "data_type": "NUMERIC",
@@ -146,7 +168,7 @@ def record_langfuse_scores(
         )
         scores.append(
             {
-                "trace_id": trace_id,
+                "trace_id": resolved_trace_id,
                 "name": "urgent_banner_verified",
                 "value": 1.0 if guardrails.urgent_banner_verified else 0.0,
                 "data_type": "BOOLEAN",
@@ -154,7 +176,7 @@ def record_langfuse_scores(
         )
         scores.append(
             {
-                "trace_id": trace_id,
+                "trace_id": resolved_trace_id,
                 "name": "diy_repair_blocked",
                 "value": 1.0 if guardrails.diy_repair_blocked else 0.0,
                 "data_type": "BOOLEAN",
@@ -164,7 +186,7 @@ def record_langfuse_scores(
     if urgent_triggered is not None:
         scores.append(
             {
-                "trace_id": trace_id,
+                "trace_id": resolved_trace_id,
                 "name": "urgent_triggered",
                 "value": 1.0 if urgent_triggered else 0.0,
                 "data_type": "BOOLEAN",
@@ -173,7 +195,7 @@ def record_langfuse_scores(
 
     if helpful is not None:
         score_payload: dict[str, Any] = {
-            "trace_id": trace_id,
+            "trace_id": resolved_trace_id,
             "name": "user_helpful",
             "value": 1.0 if helpful else 0.0,
             "data_type": "BOOLEAN",

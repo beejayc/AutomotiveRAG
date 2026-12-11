@@ -112,9 +112,9 @@ RETURN inv.action_number AS action_number,
        inv.open_date AS open_date,
        inv.close_date AS close_date,
        coalesce(inv.subject, '') AS subject
-ORDER BY CASE WHEN toUpper(coalesce(inv.status, '')) = 'OPEN' THEN 0 ELSE 1 END,
-         inv.open_date DESC,
-         inv.action_number DESC
+ORDER BY CASE WHEN toUpper(status) = 'OPEN' THEN 0 ELSE 1 END,
+         open_date DESC,
+         action_number DESC
 """.strip()
 
 _CYPHER_VEHICLE_TSB_COUNT = """

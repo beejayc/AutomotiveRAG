@@ -152,7 +152,7 @@ class GraphDependencies:
     drafter_llm: Any
     fast_llm: Any
     min_chunk_score: int = 2
-    worker_timeout_seconds: float = 5.0
+    worker_timeout_seconds: float = 12.0
     max_history_messages: int = 12
 
 
