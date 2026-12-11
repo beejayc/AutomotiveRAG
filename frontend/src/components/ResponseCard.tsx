@@ -317,7 +317,12 @@ export function ResponseCard({
       {/* 2b. Knowledge Graph Connections (rendered only when Neo4j links exist) */}
       {response.graph_relationships &&
         response.graph_relationships.length > 0 && (
-          <GraphConnectionsCard relationships={response.graph_relationships} />
+          <GraphConnectionsCard
+            relationships={response.graph_relationships}
+            evidenceByAuthority={response.evidence_by_authority}
+            urgentAdvisories={response.urgent_advisories}
+            citations={response.citations}
+          />
         )}
 
       {/* 3. Detailed Markdown Explanation */}

@@ -1,12 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, ChevronDown, ChevronUp, Network } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  List,
+  Network,
+  Share2,
+} from "lucide-react";
 
-import type { GraphRelationship } from "@/types/rag";
+import type {
+  CitationItem,
+  EvidenceByAuthority,
+  GraphRelationship,
+  UrgentAdvisory,
+} from "@/types/rag";
+import { KnowledgeGraphViewer } from "./KnowledgeGraphViewer";
 
 interface GraphConnectionsCardProps {
   relationships: GraphRelationship[];
+  evidenceByAuthority?: EvidenceByAuthority;
+  urgentAdvisories?: UrgentAdvisory[];
+  citations?: CitationItem[];
 }
 
 interface RelationshipStyle {
@@ -58,15 +74,28 @@ function getRelationshipStyle(relationship: string): RelationshipStyle {
  */
 export function GraphConnectionsCard({
   relationships,
+  evidenceByAuthority,
+  urgentAdvisories,
+  citations,
 }: GraphConnectionsCardProps) {
   const [expanded, setExpanded] = useState<boolean>(relationships.length <= 4);
+  const [viewMode, setViewMode] = useState<"list" | "graph">("list");
 
   if (relationships.length === 0) {
     return null;
   }
 
   const linkLabel =
-    relationships.length === 1 ? "1 verified link" : `${relationships.length} verified links`;
+    relationships.length === 1
+      ? "1 verified link"
+      : `${relationships.length} verified links`;
+
+  const handleToggleViewMode = (mode: "list" | "graph") => {
+    setViewMode(mode);
+    if (!expanded) {
+      setExpanded(true);
+    }
+  };
 
   return (
     <section
@@ -74,13 +103,13 @@ export function GraphConnectionsCard({
       data-testid="graph-connections-card"
       className="rounded-xl border border-indigo-200/80 bg-indigo-50/30"
     >
-      <button
-        type="button"
-        onClick={() => setExpanded((prev) => !prev)}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-indigo-50/60"
-      >
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          aria-expanded={expanded}
+          className="flex flex-1 flex-wrap items-center gap-2 text-left transition-opacity hover:opacity-85"
+        >
           <Network className="h-4 w-4 shrink-0 text-indigo-600" />
           <span className="text-xs font-semibold tracking-wide text-indigo-950">
             Knowledge Graph Connections
@@ -88,19 +117,70 @@ export function GraphConnectionsCard({
           <span className="inline-flex items-center rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-medium text-indigo-700">
             {linkLabel}
           </span>
+        </button>
+
+        <div className="flex items-center gap-2">
+          {/* View Graph / List Segmented Toggle */}
+          <div
+            role="group"
+            aria-label="Knowledge Graph display mode"
+            className="inline-flex items-center rounded-lg border border-indigo-200 bg-white p-0.5 text-[11px] font-medium"
+          >
+            <button
+              type="button"
+              onClick={() => handleToggleViewMode("list")}
+              aria-pressed={expanded && viewMode === "list"}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+                expanded && viewMode === "list"
+                  ? "bg-indigo-600 text-white shadow-2xs"
+                  : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-900"
+              }`}
+            >
+              <List className="h-3 w-3" />
+              List
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleViewMode("graph")}
+              aria-pressed={expanded && viewMode === "graph"}
+              data-testid="view-graph-toggle"
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+                expanded && viewMode === "graph"
+                  ? "bg-indigo-600 text-white shadow-2xs"
+                  : "text-slate-600 hover:bg-indigo-50 hover:text-indigo-900"
+              }`}
+            >
+              <Share2 className="h-3 w-3" />
+              View Graph
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-indigo-700 transition-colors hover:bg-indigo-100/70"
+          >
+            {expanded ? "Hide" : "Expand"}
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
         </div>
+      </div>
 
-        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-700">
-          {expanded ? "Hide" : "Expand"}
-          {expanded ? (
-            <ChevronUp className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" />
-          )}
-        </span>
-      </button>
+      {expanded && viewMode === "graph" && (
+        <KnowledgeGraphViewer
+          relationships={relationships}
+          evidenceByAuthority={evidenceByAuthority}
+          urgentAdvisories={urgentAdvisories}
+          citations={citations}
+        />
+      )}
 
-      {expanded && (
+      {expanded && viewMode === "list" && (
         <ul className="space-y-2 border-t border-indigo-100 px-4 py-3">
           {relationships.map((rel, idx) => {
             const style = getRelationshipStyle(rel.relationship);

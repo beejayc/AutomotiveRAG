@@ -53,3 +53,28 @@ body {
   margin-top: 1rem;
   margin-bottom: 0.5rem;
 }
+
+/* Clean, ink-friendly PDF export layout for Side-by-Side Safety Comparison */
+@media print {
+  @page {
+    size: letter;
+    margin: 0.5in;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

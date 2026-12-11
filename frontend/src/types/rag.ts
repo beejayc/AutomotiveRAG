@@ -238,3 +238,133 @@ export interface HealthResponse {
     neo4j?: string;
   };
 }
+
+// ---------------------------------------------------------------------------
+// Side-by-Side Used-Car Safety Comparison Types
+// ---------------------------------------------------------------------------
+
+export type RiskTier = "Low" | "Moderate" | "Elevated" | "High";
+
+export interface VehicleOption {
+  vehicle_key: string;
+  make: string;
+  model: string;
+  year: number;
+  fuel_types: string[];
+  is_ev_available: boolean;
+}
+
+export interface VehicleCatalogResponse {
+  vehicles: VehicleOption[];
+  total: number;
+}
+
+export interface CompareVehicleInput {
+  make: string;
+  model: string;
+  year: number;
+}
+
+export interface VehicleCompareRequest {
+  vehicles: CompareVehicleInput[];
+}
+
+export interface ComponentDefectStat {
+  component_id: string;
+  component_name: string;
+  l1_category: string;
+  complaint_count: number;
+  crash_count: number;
+  fire_count: number;
+  injury_count: number;
+  death_count: number;
+  towed_count: number;
+  medical_attn_count: number;
+  avg_mileage_valid: number | null;
+  latest_complaint_date: number | null;
+}
+
+export interface VehicleRecallSummary {
+  campaign_id: string;
+  subject: string;
+  defect_summary: string;
+  consequence: string;
+  remedy: string;
+  report_date: string | null;
+  units_affected: number | null;
+  do_not_drive: boolean;
+  park_outside: boolean;
+  recall_link: string | null;
+  components: string[];
+}
+
+export interface VehicleInvestigationSummary {
+  action_number: string;
+  inv_type: string;
+  status: string;
+  open_date: string | null;
+  close_date: string | null;
+  subject: string;
+}
+
+export interface SharedPowertrainRisk {
+  peer_vehicle_key: string;
+  shared_signature: string;
+  powertrain_kind: string;
+  peer_recall_count: number;
+  peer_urgent_count: number;
+  peer_investigation_count: number;
+  sample_campaigns: string[];
+}
+
+export interface VehicleSafetyProfile {
+  vehicle_key: string;
+  make: string;
+  model: string;
+  year: number;
+  found_in_graph: boolean;
+  fuel_types: string[];
+  drive_types: string[];
+  vclasses: string[];
+  mpg_comb_min: number | null;
+  mpg_comb_max: number | null;
+  is_ev_available: boolean;
+  safety_score: number;
+  risk_tier: RiskTier;
+  recall_count: number;
+  urgent_advisory_count: number;
+  do_not_drive_count: number;
+  park_outside_count: number;
+  investigation_count: number;
+  open_investigation_count: number;
+  tsb_count: number;
+  total_complaints: number;
+  total_crashes: number;
+  total_fires: number;
+  total_injuries: number;
+  total_deaths: number;
+  urgent_advisories: UrgentAdvisory[];
+  recalls: VehicleRecallSummary[];
+  investigations: VehicleInvestigationSummary[];
+  top_defect_components: ComponentDefectStat[];
+  shared_powertrain_risks: SharedPowertrainRisk[];
+  shared_powertrain_peer_count: number;
+  shared_powertrain_recall_count: number;
+}
+
+export interface ComparisonHighlight {
+  category: string;
+  winner_vehicle_key: string | null;
+  summary: string;
+}
+
+export interface VehicleCompareResponse {
+  compared_at: string;
+  data_as_of: string;
+  vehicles: VehicleSafetyProfile[];
+  recommended_vehicle_key: string | null;
+  verdict_summary: string;
+  highlights: ComparisonHighlight[];
+  disclaimers: string[];
+  markdown_report: string;
+}

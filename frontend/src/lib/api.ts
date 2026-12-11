@@ -19,6 +19,9 @@ import type {
   SessionResponse,
   StreamErrorEvent,
   StreamStatusEvent,
+  VehicleCatalogResponse,
+  VehicleCompareRequest,
+  VehicleCompareResponse,
 } from "@/types/rag";
 
 export function getPublicApiBaseUrl(): string {
@@ -266,4 +269,61 @@ export async function fetchAdminMetrics(
     throw new Error(detail);
   }
   return (await response.json()) as MetricsSummaryResponse;
+}
+
+/**
+ * Fetch selectable vehicles from the Neo4j Knowledge Graph catalog
+ * (``GET /api/v1/vehicles``).
+ */
+export async function fetchVehicles(params?: {
+  make?: string;
+  year?: number;
+  q?: string;
+  limit?: number;
+}): Promise<VehicleCatalogResponse> {
+  const qs = new URLSearchParams();
+  if (params?.make) qs.set("make", params.make);
+  if (params?.year) qs.set("year", String(params.year));
+  if (params?.q) qs.set("q", params.q);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const queryStr = qs.toString();
+  const url = `${getPublicApiBaseUrl()}/api/v1/vehicles${queryStr ? `?${queryStr}` : ""}`;
+
+  const response = await fetch(url, { method: "GET" });
+  if (!response.ok) {
+    let detail = `Failed to load vehicle catalog (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as VehicleCatalogResponse;
+}
+
+/**
+ * Run a side-by-side used-car safety comparison backed by Neo4j
+ * (``POST /api/v1/compare``).
+ */
+export async function compareVehicles(
+  payload: VehicleCompareRequest,
+): Promise<VehicleCompareResponse> {
+  const response = await fetch(`${getPublicApiBaseUrl()}/api/v1/compare`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    let detail = `Comparison request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as VehicleCompareResponse;
 }
