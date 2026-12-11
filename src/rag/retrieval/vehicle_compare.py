@@ -463,7 +463,7 @@ def render_comparison_markdown(response: VehicleCompareResponse) -> str:
         "",
         f"- **Generated:** {response.compared_at}",
         f"- **NHTSA Data As Of:** {response.data_as_of}",
-        f"- **Source:** AutoSafety Intelligence Knowledge Graph (Neo4j)",
+        "- **Source:** AutoSafety Intelligence Knowledge Graph (Neo4j)",
         "",
         "## Executive Verdict",
         "",
