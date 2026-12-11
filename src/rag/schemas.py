@@ -267,3 +267,160 @@ class MetricsSummaryResponse(BaseModel):
     avg_latency_ms: float = Field(default=0.0, ge=0.0)
     graph_query_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     top_vehicles: list[TopVehicleStat] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Side-by-Side Used-Car Safety Comparison Schemas
+# ---------------------------------------------------------------------------
+
+RiskTier = Literal["Low", "Moderate", "Elevated", "High"]
+
+
+class VehicleOption(BaseModel):
+    """Selectable vehicle entry from the Neo4j Knowledge Graph catalog."""
+
+    vehicle_key: str
+    make: str
+    model: str
+    year: int
+    fuel_types: list[str] = Field(default_factory=list)
+    is_ev_available: bool = False
+
+
+class VehicleCatalogResponse(BaseModel):
+    """Catalog of vehicles available for side-by-side safety comparison."""
+
+    vehicles: list[VehicleOption] = Field(default_factory=list)
+    total: int = Field(default=0, ge=0)
+
+
+class CompareVehicleInput(BaseModel):
+    """Single vehicle selector input for side-by-side safety comparison."""
+
+    make: str = Field(min_length=1, max_length=60)
+    model: str = Field(min_length=1, max_length=80)
+    year: int = Field(ge=2018, le=2026)
+
+    @property
+    def vehicle_key(self) -> str:
+        return f"{self.make.strip().upper()}|{self.model.strip().upper()}|{self.year}"
+
+
+class VehicleCompareRequest(BaseModel):
+    """Request payload for a single-vehicle report (1) or side-by-side comparison (2–3)."""
+
+    vehicles: list[CompareVehicleInput] = Field(min_length=1, max_length=3)
+
+
+class ComponentDefectStat(BaseModel):
+    """Aggregated owner-report defect statistics from Neo4j ``HAS_DEFECT_STATS``."""
+
+    component_id: str
+    component_name: str
+    l1_category: str = ""
+    complaint_count: int = Field(default=0, ge=0)
+    crash_count: int = Field(default=0, ge=0)
+    fire_count: int = Field(default=0, ge=0)
+    injury_count: int = Field(default=0, ge=0)
+    death_count: int = Field(default=0, ge=0)
+    towed_count: int = Field(default=0, ge=0)
+    medical_attn_count: int = Field(default=0, ge=0)
+    avg_mileage_valid: float | None = None
+    latest_complaint_date: int | None = None
+
+
+class VehicleRecallSummary(BaseModel):
+    """Structured NHTSA recall record linked to a compared vehicle."""
+
+    campaign_id: str
+    subject: str = ""
+    defect_summary: str = ""
+    consequence: str = ""
+    remedy: str = ""
+    report_date: str | None = None
+    units_affected: int | None = None
+    do_not_drive: bool = False
+    park_outside: bool = False
+    recall_link: str | None = None
+    components: list[str] = Field(default_factory=list)
+
+
+class VehicleInvestigationSummary(BaseModel):
+    """Structured NHTSA ODI investigation record linked to a compared vehicle."""
+
+    action_number: str
+    inv_type: str = ""
+    status: str = ""
+    open_date: str | None = None
+    close_date: str | None = None
+    subject: str = ""
+
+
+class SharedPowertrainRisk(BaseModel):
+    """Sibling vehicle sharing a powertrain signature and its safety exposure."""
+
+    peer_vehicle_key: str
+    shared_signature: str
+    powertrain_kind: str = "powertrain"
+    peer_recall_count: int = Field(default=0, ge=0)
+    peer_urgent_count: int = Field(default=0, ge=0)
+    peer_investigation_count: int = Field(default=0, ge=0)
+    sample_campaigns: list[str] = Field(default_factory=list)
+
+
+class VehicleSafetyProfile(BaseModel):
+    """Comprehensive Knowledge Graph safety profile for one vehicle."""
+
+    vehicle_key: str
+    make: str
+    model: str
+    year: int
+    found_in_graph: bool = True
+    fuel_types: list[str] = Field(default_factory=list)
+    drive_types: list[str] = Field(default_factory=list)
+    vclasses: list[str] = Field(default_factory=list)
+    mpg_comb_min: int | None = None
+    mpg_comb_max: int | None = None
+    is_ev_available: bool = False
+    safety_score: int = Field(default=100, ge=0, le=100)
+    risk_tier: RiskTier = "Low"
+    recall_count: int = Field(default=0, ge=0)
+    urgent_advisory_count: int = Field(default=0, ge=0)
+    do_not_drive_count: int = Field(default=0, ge=0)
+    park_outside_count: int = Field(default=0, ge=0)
+    investigation_count: int = Field(default=0, ge=0)
+    open_investigation_count: int = Field(default=0, ge=0)
+    tsb_count: int = Field(default=0, ge=0)
+    total_complaints: int = Field(default=0, ge=0)
+    total_crashes: int = Field(default=0, ge=0)
+    total_fires: int = Field(default=0, ge=0)
+    total_injuries: int = Field(default=0, ge=0)
+    total_deaths: int = Field(default=0, ge=0)
+    urgent_advisories: list[UrgentAdvisory] = Field(default_factory=list)
+    recalls: list[VehicleRecallSummary] = Field(default_factory=list)
+    investigations: list[VehicleInvestigationSummary] = Field(default_factory=list)
+    top_defect_components: list[ComponentDefectStat] = Field(default_factory=list)
+    shared_powertrain_risks: list[SharedPowertrainRisk] = Field(default_factory=list)
+    shared_powertrain_peer_count: int = Field(default=0, ge=0)
+    shared_powertrain_recall_count: int = Field(default=0, ge=0)
+
+
+class ComparisonHighlight(BaseModel):
+    """Single dimension comparison callout between compared vehicles."""
+
+    category: str
+    winner_vehicle_key: str | None = None
+    summary: str
+
+
+class VehicleCompareResponse(BaseModel):
+    """Side-by-side used-car safety scorecard and exportable Markdown report."""
+
+    compared_at: str
+    data_as_of: str
+    vehicles: list[VehicleSafetyProfile]
+    recommended_vehicle_key: str | None = None
+    verdict_summary: str
+    highlights: list[ComparisonHighlight] = Field(default_factory=list)
+    disclaimers: list[str] = Field(default_factory=list)
+    markdown_report: str = ""

@@ -33,12 +33,16 @@ from rag.observability.langfuse_client import (
 )
 from rag.observability.langsmith_client import record_langsmith_feedback
 from rag.observability.usage_repo import usage_event_from_chat_response
+from rag.retrieval.vehicle_compare import VehicleSafetyComparer
 from rag.schemas import (
     ChatRequest,
     ChatResponse,
     CitationClickRequest,
     FeedbackRequest,
     MetricsSummaryResponse,
+    VehicleCatalogResponse,
+    VehicleCompareRequest,
+    VehicleCompareResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -438,6 +442,73 @@ async def metrics_summary_endpoint(
         Aggregated ``MetricsSummaryResponse``.
     """
     return await container.usage_repo.get_metrics_summary(days=days)
+
+
+def _get_vehicle_comparer(container: AppContainer) -> VehicleSafetyComparer:
+    """Build a ``VehicleSafetyComparer`` bound to the container's Neo4j driver."""
+    if container.neo4j_driver is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Knowledge Graph (Neo4j) is not configured or disabled on this server. "
+                "Enable ENABLE_GRAPH_RETRIEVER and set NEO4J_URI / NEO4J_PASSWORD to use "
+                "Side-by-Side Vehicle Comparison."
+            ),
+        )
+    return VehicleSafetyComparer(
+        driver=container.neo4j_driver,
+        database=container.settings.neo4j_database,
+        timeout_seconds=max(container.settings.graph_query_timeout_seconds, 8.0),
+        data_as_of=container.settings.data_as_of,
+    )
+
+
+@router.get("/api/v1/vehicles", response_model=VehicleCatalogResponse)
+async def list_vehicles_endpoint(
+    make: str = Query(default="", max_length=60),
+    year: int = Query(default=0, ge=0, le=2026),
+    q: str = Query(default="", max_length=80),
+    limit: int = Query(default=500, ge=1, le=2000),
+    container: AppContainer = Depends(get_container),
+) -> VehicleCatalogResponse:
+    """List vehicles available in the Neo4j Knowledge Graph for comparison selectors."""
+    comparer = _get_vehicle_comparer(container)
+    try:
+        return await comparer.list_vehicles(
+            make=make,
+            year=year,
+            query=q,
+            limit=limit,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Failed to list vehicles from Neo4j: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to query vehicle catalog from Neo4j.",
+        ) from exc
+
+
+@router.post("/api/v1/compare", response_model=VehicleCompareResponse)
+@limiter.limit("30/minute")
+async def compare_vehicles_endpoint(
+    request: Request,
+    payload: VehicleCompareRequest,
+    container: AppContainer = Depends(get_container),
+) -> VehicleCompareResponse:
+    """Compare 2–3 vehicles side-by-side using Neo4j Knowledge Graph safety data."""
+    comparer = _get_vehicle_comparer(container)
+    try:
+        return await comparer.compare_vehicles(payload.vehicles)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Vehicle safety comparison failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to complete side-by-side safety comparison from Neo4j.",
+        ) from exc
 
 
 @router.get("/health")
